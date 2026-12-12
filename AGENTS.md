@@ -30,3 +30,7 @@ Characters' look for map sprites vs portraits is a separate decision and is not 
 map (ground, buildings, trees, props, animals, and any future pixel character sprites). Painted art is
 snapped onto this grid by `tools/art/key_magenta.py` (shrunk to exactly 6 px per unit, limited palette,
 hard edges, stored 3x nearest). Do not change the scale unless the user asks.
+
+# Push every commit to GitHub (2026-12-12, user: "yes, push the rebuild to GitHub branch tortuga-rebuild")
+The workspace can be reset without warning; on 12 Dec 2026 two and a half weeks of committed-but-unpushed work
+was lost. Every commit on the rebuild is pushed straight away to branch `tortuga-rebuild` on the `github` remote.
