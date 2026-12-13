@@ -179,7 +179,7 @@ export const OBJ_ASSETS: Record<string, { src: ImageSourcePropType; aspect: numb
   skull_post_0: { src: require('../../assets/sprites/plan_art/obj/skull_post_0.png'), aspect: 1.818 },
   skull_post_1: { src: require('../../assets/sprites/plan_art/obj/skull_post_1.png'), aspect: 1.818 },
   skull_post_2: { src: require('../../assets/sprites/plan_art/obj/skull_post_2.png'), aspect: 1.818 },
-  skull_rock_0: { src: require('../../assets/sprites/plan_art/obj/skull_rock_0.png'), aspect: 0.925 },
+  skull_rock_0: { src: require('../../assets/sprites/plan_art/v2/skull_rock.png'), aspect: 1.043 },
   spyglass_0: { src: require('../../assets/sprites/plan_art/obj/spyglass_0.png'), aspect: 1.133 },
   stall_0: { src: require('../../assets/sprites/plan_art/obj/stall_0.png'), aspect: 0.714 },
   stall_1: { src: require('../../assets/sprites/plan_art/obj/stall_1.png'), aspect: 0.714 },

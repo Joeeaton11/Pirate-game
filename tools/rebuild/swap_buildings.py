@@ -24,7 +24,7 @@ SWAP = {
     'bld_tortuga_ruins': 'f059327542', 'home_ruined_chapel_22x15_1': 'b8dd9784e3', 'home_mission_ruin_24x18_4': '8f57c6dd16',
 }
 # Weave art made for the rebuild (13 Dec 2026), already snapped by tools/rebuild/key_snap.py
-MADE = {'bld_tortuga_lighthouse_tower': ('lighthouse', 13.17), 'home_ruined_house': ('ruin_cottage', 17), 'home_gatehouse_ruin': ('ruin_tower', 11), 'home_bell_tower': ('ruin_tower', 11)}  # ruin_tower: cut from the recovered ruin art
+MADE = {'bld_tortuga_lighthouse_tower': ('lighthouse', 13.17), 'home_windmill': ('windmill', 35.33), 'bld_tortuga_old_watchtower': ('watchtower', 15.33), 'bld_tortuga_signal_post': ('signal_post', 16.17), 'home_ruined_house': ('ruin_cottage', 17), 'home_gatehouse_ruin': ('ruin_tower', 11), 'home_bell_tower': ('ruin_tower', 11)}  # ruin_tower: cut from the recovered ruin art
 REMOVE = {'bld_tortuga_fort', 'home_powder_store_8x7_2', 'home_barracks', 'home_gate_tower',
           'bld_tortuga_shipyard', 'bld_tortuga_boatbuilder', 'bld_tortuga_shipwrights_slip', 'bld_tortuga_ropewalk'}
 s = open(F).read()
@@ -46,3 +46,13 @@ tail = re.sub(r"\['(\w+)', [-\d.]+, [-\d.]+, [\d.]+\],? ?", lambda m: '' if m.gr
 tail = tail.replace(', ]', ']')
 open(F, 'w').write(head + 'export const ART_SLOTS' + tail)
 print('swapped', len(SWAP), 'removed', ', '.join(sorted(REMOVE)))
+
+# objects (artObjects.generated.ts) with Weave art made for the rebuild
+OBJ_MADE = {'skull_rock': ('skull_rock', 31)}
+FO = os.path.join(ROOT, 'src/blueprint/artObjects.generated.ts'); so = open(FO).read()
+for prefix, (fname, w) in OBJ_MADE.items():
+    dst = f'assets/sprites/plan_art/v2/{fname}.png'; im = Image.open(os.path.join(ROOT, dst)); asp = round(im.size[1] / im.size[0], 3)
+    so = re.sub(rf"^  ({prefix}\w*): \{{ src: require\('[^']+'\), aspect: [\d.]+ \}}",
+                rf"  \1: {{ src: require('../../{dst}'), aspect: {asp} }}", so, flags=re.M)
+    so = re.sub(rf"\['({prefix}\w*)', ([-\d.]+), ([-\d.]+), [\d.]+\]", rf"['\1', \2, \3, {w}]", so)
+open(FO, 'w').write(so)

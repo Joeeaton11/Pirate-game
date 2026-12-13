@@ -1,3 +1,7 @@
 Weave test ruin cottage prediction a28c4ec4-5b66-41f2-b451-e7b2ec352d1b (2026-12-13)
 Weave retry ruin cottage (edit of chapel ruin) ab5aed02-437f-4bf2-accd-fbdbf0532920 (2026-12-13)
 Weave lighthouse repaint 0d63cbd3-6692-48c7-bbc7-97a5587d11ed (2026-12-13)
+Weave skull rock c20565a8-ce4c-4869-b233-7bc7bd2d2a03
+Weave windmill 24eb5f56-6000-4826-9856-cac3b63e3530
+Weave watchtower 1a77aa8f-8793-48f3-a65a-2c2a44837558
+Weave signal post 4608618d-607d-4d33-bdaf-9402d12b1d67
