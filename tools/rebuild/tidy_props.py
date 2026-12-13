@@ -36,7 +36,9 @@ keep, gone = [], collections.Counter()
 for a, x, y, w in slots:
     X, Y = float(x), float(y); base = a.rsplit('_', 1)[0]; g = kind(X, Y)
     why = None
-    if base in DROP: why = 'rubble'
+    if 306 < X < 462 and -422 < Y < -313: why = 'on the painted fort'
+    elif 452 < X < 568 and -212 < Y < -122 and kind(X, Y) != 'grass': why = 'on the painted shipyard'
+    elif base in DROP: why = 'rubble'
     elif g == 'water' and base not in WATER_OK: why = 'in water'
     elif base in YARD and not near_building(X, Y, 4): why = 'loose clutter'
     elif base in STREET and g not in ('cobble', 'wood'): why = 'street thing off street'
