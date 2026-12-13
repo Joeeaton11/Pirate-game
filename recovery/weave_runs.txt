@@ -6,3 +6,4 @@ Weave windmill 24eb5f56-6000-4826-9856-cac3b63e3530
 Weave watchtower 1a77aa8f-8793-48f3-a65a-2c2a44837558
 Weave signal post 4608618d-607d-4d33-bdaf-9402d12b1d67
 Weave town house test (town_9 repaint) 2c1d63a8-784d-4356-8cc1-c47acb54ac71
+Weave town houses: 63 8a16704c-cf69-44b2-a9b6-7943914819da, 37 1757828c-7c0f-4a1e-96f1-22f3c3dc4c55, 3 17a9a6e0-978a-4c17-be81-a10fa192e96e, 29 a82bfd64-4e7a-4355-9709-1ed998472c55, 8 3d9b7204-c677-4ff9-9bbd-b941a4b8d4f3, 16 ebedf8be-74d7-4b78-bcba-745c6ddd8849, 95 d932262c-7887-4fa0-a31d-4d21810ce43c
