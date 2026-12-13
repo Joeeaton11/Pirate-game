@@ -10,7 +10,7 @@ F = os.path.join(ROOT, 'src/blueprint/artObjects.generated.ts')
 B = os.path.join(ROOT, 'src/blueprint/tortugaArtSlots.generated.ts')
 WATER_OK = {'buoy', 'falls', 'skull_rock', 'wreck_mast', 'wreck_ship', 'pilings', 'crane', 'nets', 'boat', 'rowboat',
             'crab_trap_stack', 'lobster_pot', 'bollard'}
-DROP = {'rubble'}
+DROP = {'rubble', 'ruin_wall'}  # ruin_wall: flat grey boxes, replaced by the ruin buildings
 YARD = {'washing', 'water_butt', 'woodpile', 'crates', 'barrels', 'barrel', 'sacks', 'rum_barrels', 'cart', 'powder_keg',
         'laundry_line', 'flowerpot', 'potted_palm', 'wheelbarrow', 'lean_to'}
 STREET = {'lamp', 'lantern', 'wanted_poster', 'notice'}
