@@ -24,7 +24,7 @@ SWAP = {
     'bld_tortuga_ruins': 'f059327542', 'home_ruined_chapel_22x15_1': 'b8dd9784e3', 'home_mission_ruin_24x18_4': '8f57c6dd16',
 }
 # Weave art made for the rebuild (13 Dec 2026), already snapped by tools/rebuild/key_snap.py
-MADE = {'home_ruined_house': ('ruin_cottage', 17), 'home_gatehouse_ruin': ('ruin_tower', 11), 'home_bell_tower': ('ruin_tower', 11)}  # ruin_tower: cut from the recovered ruin art
+MADE = {'bld_tortuga_lighthouse_tower': ('lighthouse', 13.17), 'home_ruined_house': ('ruin_cottage', 17), 'home_gatehouse_ruin': ('ruin_tower', 11), 'home_bell_tower': ('ruin_tower', 11)}  # ruin_tower: cut from the recovered ruin art
 REMOVE = {'bld_tortuga_fort', 'home_powder_store_8x7_2', 'home_barracks', 'home_gate_tower',
           'bld_tortuga_shipyard', 'bld_tortuga_boatbuilder', 'bld_tortuga_shipwrights_slip', 'bld_tortuga_ropewalk'}
 s = open(F).read()
