@@ -34,3 +34,17 @@ hard edges, stored 3x nearest). Do not change the scale unless the user asks.
 # Push every commit to GitHub (2026-12-12, user: "yes, push the rebuild to GitHub branch tortuga-rebuild")
 The workspace can be reset without warning; on 12 Dec 2026 two and a half weeks of committed-but-unpushed work
 was lost. Every commit on the rebuild is pushed straight away to branch `tortuga-rebuild` on the `github` remote.
+
+# Rules restored after the 12 Dec 2026 reset (originals lost with the unpushed work)
+- **Sheets allowed for new images (2026-12-02, user):** new kit/prop art may be generated as a multi-item sheet
+  and cut, when the user approves it. Every Weave run still needs an Approve/Cancel question showing its cost,
+  a free top-down mock-up on the map first, then ONE 11-credit test before any batch.
+- **Tortuga layout is locked.** Don't move streets, buildings or the coast. Agreed exceptions, already painted
+  into the ground tiles: the painted fort, the rivers, the shipyard and the Ropewalk.
+- **Never use `kit_orange_tree`** (user, 12 Dec). Trees in beds/squares must sit centred in the bed they grow from.
+- **Building scale must be consistent** (user, 12 Dec: "Scale is important so everything feels the same").
+  Don't shrink a building sprite below the town's common scale to make it fit; fix the plot instead.
+- **Ground tiles:** `plan_tiles/tile_r_c.jpg` are the live, cleaned ground (what the playtest shows);
+  `tile_r_c.png` are the painted pre-clean versions, kept as the source. No separate shadow tiles on painted ground.
+- **Recovered playtest files** live in `recovery/playtest_assets/` under their hashed names;
+  `recovery/matched_to_repo.json` maps the ones that are re-encodings of existing repo files.
