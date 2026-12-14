@@ -48,3 +48,11 @@ was lost. Every commit on the rebuild is pushed straight away to branch `tortuga
   `tile_r_c.png` are the painted pre-clean versions, kept as the source. No separate shadow tiles on painted ground.
 - **Recovered playtest files** live in `recovery/playtest_assets/` under their hashed names;
   `recovery/matched_to_repo.json` maps the ones that are re-encodings of existing repo files.
+
+# Full playtest recovered (14 Dec 2026)
+The complete playtest build (version 1797112522-84e5, the state before the 12 Dec reset) is in
+`recovery/playtest_bundle/` (m.js + the four image chunks, sha256-verified), with every module's exported data
+evaluated in `recovery/playtest_modules_eval.json` (tools/rebuild/evalmods.js). Buildings and props are restored
+from it (tools/rebuild/regen_art.py; lost images in `assets/recovered/`). The playtest is the source of truth for
+everything still to restore. Do NOT re-run tools/rebuild/tidy_props.py, swap_buildings.py or town_houses.py:
+they were stop-gaps from before the recovery and would overwrite the restored layout.
