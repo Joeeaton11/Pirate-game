@@ -64,6 +64,7 @@ def smooth_curve(ctrl, n=200):
     out.append(ctrl[-1]); return [tuple(p) for p in out]
 
 
+POOLS = []
 RIVER = smooth_curve([(78, -2), (84, 18), (72, 36), (80, 56), (70, 74), (76, 92)])
 PATH = smooth_curve([(-2, 78), (22, 70), (38, 52), (60, 44), (95, 40), (122, 26)])
 
@@ -85,8 +86,14 @@ def build_height(x, y):
     cs = np.array(RIVER); rs = base_height(cs[:, 0], cs[:, 1]) - 1.4
     rs = np.minimum.accumulate(rs)                   # monotonic: never flows uphill
     seg = np.r_[0, np.cumsum(np.hypot(*np.diff(cs, axis=0).T))]
+    drops = np.where(np.diff(rs) < -0.25)[0]
+    pools = []
+    for i in drops:
+        if not pools or seg[i] - pools[-1] > 6: pools.append(seg[i] + 5.5)
+    POOLS[:] = [(p, *np.interp(p, seg, cs[:, 0:1].ravel()).reshape(1), *np.interp(p, seg, cs[:, 1])) for p in pools] if False else [(p, float(np.interp(p, seg, cs[:, 0])), float(np.interp(p, seg, cs[:, 1]))) for p in pools]
     bed = np.interp(ra, seg, rs)
     w = 3.2 + 1.2 * (y / WY)
+    for p, _, _ in POOLS: w = w + 2.2 * np.exp(-((ra - p) / 3.0) ** 2)
     bank = np.clip((rd - w) / 3.5, 0, 1); bank = bank * bank * (3 - 2 * bank)
     h = np.where(rd < w + 3.5, bed + (h - bed) * bank, h)
     h = np.minimum(h, np.where(rd < w, bed, 1e9))
@@ -128,12 +135,18 @@ def main(out):
         return t[iy, ix]
     grass, dirt = tex('grass'), tex('dirt')
     n1 = fbm(AX * 0.12, AY * 0.12, 21)
+    grass2 = tex('grass_b')
+    gm = fbm(AX * 0.045, AY * 0.045, 61) > 0.55
+    grass[gm] = grass2[gm]
+    grass *= (0.88 + 0.24 * fbm(AX * 0.03, AY * 0.03, 71))[..., None]
     alb = grass.copy()
     dirty = ((n1 > 0.74) & (slope < 1.0)) | ((slope > 0.9) & (slope < 2.2))
     alb[dirty] = dirt[dirty] * 0.85 + grass[dirty] * 0.15
     # river banks: sand/dirt lip
     bank = (RDa < RWa + 1.2 + 0.8 * n1) & (Wa <= Ha)
     alb[bank] = dirt[bank] * np.array([1.05, 1.0, 0.9])
+    worn = (PDa > 2.6) & (PDa < 3.4 + 0.9 * fbm(AX * 0.5, AY * 0.5, 81)) & (Wa <= Ha)
+    alb[worn] = dirt[worn] * 0.8 + alb[worn] * 0.2
     # water: depth absorption, caustics, flow streaks running downstream
     depth = np.clip(Wa - Ha, 0, 3)
     shallow, deep = np.array([110, 215, 210]), np.array([22, 120, 150])
@@ -147,6 +160,17 @@ def main(out):
     isw = Wa > Ha
     alb[isw] = wcol[isw]
     alb[isw & foam] = np.array([225, 245, 245])
+    for _, px_, py_ in POOLS:   # churned white water in the plunge pools
+        dpool = np.hypot(AX - px_, AY - py_)
+        churn = isw & (dpool < 5.5) & (fbm(AX * 0.9, AY * 0.9, 91) > 0.48 + dpool * 0.06)
+        alb[churn] = np.array([235, 250, 250])
+    # lily pads in the calmer water
+    gx_, gy_ = np.floor(AX / 2.2), np.floor(AY / 2.2)
+    hsh = _hash(gx_.astype(np.int64), gy_.astype(np.int64), 5)
+    cx_ = (gx_ + 0.3 + 0.4 * _hash(gx_.astype(np.int64), gy_.astype(np.int64), 6)) * 2.2
+    cy_ = (gy_ + 0.3 + 0.4 * _hash(gx_.astype(np.int64), gy_.astype(np.int64), 7)) * 2.2
+    pad = isw & (hsh > 0.8) & (np.hypot(AX - cx_, AY - cy_) < 0.55) & (depth > 0.3) & (np.abs(RDa - RWa) > 1.0)
+    alb[pad] = np.array([70, 150, 60]); alb[pad & (AX - cx_ < -0.2)] = np.array([110, 185, 80])
     # cliff tops get a lit rim, cliff feet a dark band (soft AO)
     Hs = np.pad(Ha, ((0, 8), (0, 0)), mode='edge')
     drop = Ha - Hs[6:6 + Ha.shape[0]]                      # height lost one unit to the south
@@ -164,7 +188,7 @@ def main(out):
     ny, nx = S.shape
     gyS, gxS = np.gradient(S, G)
     Nx, Ny, Nz = -gxS, -gyS, np.ones_like(S); nl = np.sqrt(Nx ** 2 + Ny ** 2 + 1); Nx, Ny, Nz = Nx / nl, Ny / nl, Nz / nl
-    part_ground, part_rock, part_fall, part_path = m.newpart(), m.newpart(), m.newpart(), m.newpart()
+    part_ground, part_rock, part_fall, part_path = m.newpart(), m.newpart(), m.newpart(), m.newpart(); part_riser = m.newpart()
     onpath = (PD < PWID) & ~(RD < RW + 1.0)
     for j in range(ny - 1):
         for i in range(nx - 1):
@@ -175,7 +199,7 @@ def main(out):
             path = any(onpath[b, a] for a, b in q)
             if wet and dz > 0.5: mat, part = 32, part_fall
             elif dz > 0.75 and not path: mat, part = 31, part_rock
-            elif path: mat, part = 33, part_path
+            elif path: mat, part = 33, (part_riser if dz > 0.45 else part_path)
             else: mat, part = 30, part_ground
             P = [(xs[a], ys[b], S[b, a]) for a, b in q]
             N = [(Nx[b, a], Ny[b, a], Nz[b, a]) for a, b in q]
@@ -224,40 +248,102 @@ def main(out):
     # dark line where a nearer surface overlaps a much farther one (cliff and bridge edges)
     for dy, dx in ((1, 0), (0, 1), (-1, 0), (0, -1)):
         nz = np.roll(np.roll(zb, dy, 0), dx, 1); nid = np.roll(np.roll(ids, dy, 0), dx, 1)
-        line = (nz > zb + 1.2) & (nid != ids) | ((nid != ids) & (np.minimum(ids, nid) > 4) & (nz > zb + 0.3))
+        line = (nz > zb + 1.2) & (nid != ids) | ((nid != ids) & (np.minimum(ids, nid) >= 5) & (nz > zb + 0.3))
         rgb[line] *= 0.5
+    rock = ids == 3
+    fr_len = (1 + 3 * fbm(np.arange(W2)[None, :] * 0.35, np.zeros((1, W2)), 101)).astype(int)
+    fringe = np.zeros_like(rock)
+    for k in range(1, 5):
+        above = np.roll(ids, k, 0) == 2
+        fringe |= rock & above & (k <= fr_len)
+    src = np.roll(rgb, 2, 0)
+    rgb[fringe] = src[fringe] * 0.72
     lum = rgb.mean(-1, keepdims=True); rgb = np.clip(lum + (rgb - lum) * 1.1, 0, 255)
     base = Image.fromarray(rgb.astype(np.uint8)).convert('RGBA')
     # screen position of a world point
     def scr(wx, wy, wz): return ((wx - x0) * PPU, (PA * wy - PB * wz - y0) * PPU)
     # ---------- place sprites: the 3D house on a flat terrace, palms and painted bushes on grass ----------
     def ground_h(wx, wy): return float(build_height(np.array([wx]), np.array([wy]))[0][0])
-    def flat_ok(wx, wy, r):
+    def flat_ok(wx, wy, r, tol=0.6, rmin=3):
         g = np.linspace(-r, r, 5); GX, GY = np.meshgrid(wx + g, wy + g)
         hh, wa, rd, rw, pd, pw, _ = build_height(GX, GY)
+        return (hh.max() - hh.min() < tol) and bool((rd > rw + rmin).all()) and (pd.min() > pw + 2.0)
         return (hh.max() - hh.min() < 0.6) and bool((rd > rw + 3).all()) and (pd.min() > pw + 2.5)
     sprites = []
     house = Image.open(os.path.join(ROOT, 'assets/r3d_test/house_3d.png'))
     for hx, hy in [(30, 30), (24, 34), (36, 26), (20, 24), (40, 34), (16, 40)]:
         if flat_ok(hx, hy - 6, 7): sprites.append((hy, house, hx, hy, 17.67)); break
+    placed = [(s_[2], s_[3] - 4) for s_ in sprites] + [(s_[2] + dx, s_[3] - 4) for s_ in sprites for dx in (-6, 6)]
     palm = Image.open(os.path.join(ROOT, 'assets/r3d_test/palm_3d.png'))
     objs = os.path.join(ROOT, 'src/blueprint/artObjects.generated.ts')
     import re
     src = open(objs).read()
     def objfile(name):
         mm = re.search(r"^  %s: \{ src: require\('\.\./\.\./([^']+)'\)" % name, src, re.M); return os.path.join(ROOT, mm.group(1))
-    bushes = [Image.open(objfile(n)).convert('RGBA') for n in ('palm_0', 'palm_5')]
-    placed = [(s[2], s[3]) for s in sprites]
-    tries = 0
-    while len(placed) < 16 and tries < 800:
-        tries += 1
-        px, py = rng.uniform(4, WX - 4), rng.uniform(8, WY - 2)
-        if any(math.hypot(px - a, py - b) < 9 for a, b in placed): continue
-        if not flat_ok(px, py, 1.5): continue
-        im = palm if rng.random() < 0.5 else bushes[int(rng.integers(len(bushes)))]
-        sprites.append((py, im, px, py, 14.2 if im is palm else 14)); placed.append((px, py))
+    def load(n): return Image.open(os.path.join(ROOT, 'assets/recovered', n + '.png')).convert('RGBA')
+    palms = [(load(f'palm_{i}'), w) for i, w in ((0, 15), (1, 13.67), (2, 13), (3, 13), (4, 13), (5, 14), (6, 14), (7, 14))] + [(palm, 14.2)]
+    broad = [(load(f'tree_{i}'), 16.33) for i in range(4)] + [(load(f'jungle_{i}'), 15.33) for i in range(4)]
+    bush = Image.open(os.path.join(ROOT, 'assets/sprites/tortuga_town/v3/bush.png')).convert('RGBA')
+    rock = load('rock_3'); stump = load('stump_0')
+    HOUSE = [(s_[2], s_[3]) for s_ in sprites]
+    def free(px, py, r):
+        if any(abs(px - hx) < 11 and hy - 13 < py < hy + 20 for hx, hy in HOUSE): return False
+        if abs(px - bx) < 9 and by - 8 < py < by + 18: return False
+        return all(math.hypot(px - a, py - b) >= r for a, b in placed)
+    # trees in loose clusters: palms low down and by the river, broadleaf and jungle trees up the terraces
+    centres = [(rng.uniform(5, WX - 5), rng.uniform(10, WY - 2)) for _ in range(18)]
+    for cx, cy in centres:
+        for _ in range(int(rng.integers(4, 9))):
+            px, py = cx + rng.normal(0, 5), cy + rng.normal(0, 4)
+            if not (3 < px < WX - 3 and 7 < py < WY - 1) or not free(px, py, 6.0) or not flat_ok(px, py, 1.0, 1.4, 1.5): continue
+            hh = ground_h(px, py); _, _, rd, rw, _, _, _ = build_height(np.array([px]), np.array([py]))
+            near_river = rd[0] < rw[0] + 9
+            pool = palms if (near_river and rng.random() < 0.8) or rng.random() < 0.35 else broad
+            im, w = pool[int(rng.integers(len(pool)))]
+            w *= rng.uniform(0.9, 1.08)
+            sprites.append((py, im, px, py, w)); placed.append((px, py))
+    for _ in range(400):  # bushes and stumps filling gaps
+        px, py = rng.uniform(3, WX - 3), rng.uniform(7, WY - 1)
+        if len([s_ for s_ in sprites if s_[1] in (bush, stump)]) > 26: break
+        if not free(px, py, 3.2) or not flat_ok(px, py, 0.8): continue
+        im, w = (bush, rng.uniform(3.2, 4.6)) if rng.random() < 0.88 else (stump, 4)
+        sprites.append((py, im, px, py, w)); placed.append((px, py))
+    # boulders at the feet of the cliffs
+    nb = 0
+    for _ in range(3000):
+        if nb >= 12: break
+        px, py = rng.uniform(3, WX - 3), rng.uniform(8, WY - 1)
+        h0 = ground_h(px, py); h1 = ground_h(px, py - 2.0)
+        _, _, rd, rw, pd, pw, _ = build_height(np.array([px]), np.array([py]))
+        if h1 - h0 > 2.5 and rd[0] > rw[0] + 1.5 and pd[0] > pw + 1.5 and free(px, py, 3):
+            sprites.append((py, rock, px, py, rng.uniform(3, 5.5))); placed.append((px, py)); nb += 1
+    print('trees', len([1 for s_ in sprites if s_[4] > 10]), 'boulders', nb, 'pools', POOLS)
+    # reeds along the banks: tiny generated tufts
+    reeds = []
+    for k in range(3):
+        r = Image.new('RGBA', (7, 8)); px_ = r.load()
+        for b in range(4):
+            x = 1 + b + int(rng.integers(-1, 2)) % 5; hgt = int(rng.integers(4, 8))
+            for yy in range(8 - hgt, 8): px_[min(6, max(0, x)), yy] = (52 + 20 * (yy < 8 - hgt + 2), 110 + 30 * (yy < 8 - hgt + 2), 40, 255)
+        reeds.append(r)
+    for _ in range(4000):
+        if len(reeds) > 3 + 60: break
+        px, py = rng.uniform(2, WX - 2), rng.uniform(4, WY - 1)
+        _, wa, rd, rw, pd, pw, _ = build_height(np.array([px]), np.array([py]))
+        if rw[0] - 0.4 < rd[0] < rw[0] + 0.8 and pd[0] > pw + 3:
+            im = reeds[int(rng.integers(3))]; sprites.append((py, im, px, py, 7 / PPU * 1.0)); reeds.append(None)
+    # soft contact shadows under trees, bushes and boulders, cast down-right by the same sun
+    sh = Image.new('L', base.size, 0); from PIL import ImageDraw, ImageFilter
+    dr = ImageDraw.Draw(sh)
+    for _, im, wx, wy, w in sprites:
+        if im.width < 20: continue
+        W_ = w * PPU; sx, sy = scr(wx, wy, ground_h(wx, wy))
+        dr.ellipse((sx - W_ * 0.32 + W_ * 0.12, sy - W_ * 0.14, sx + W_ * 0.32 + W_ * 0.12, sy + W_ * 0.06), fill=110)
+    sh = sh.filter(ImageFilter.GaussianBlur(3))
+    darkk = Image.new('RGBA', base.size, (20, 40, 30, 255)); darkk.putalpha(sh)
+    base.alpha_composite(darkk)
     for _, im, wx, wy, w in sorted(sprites, key=lambda s: s[0]):
-        W_ = round(w * PPU); H_ = round(W_ * im.height / im.width)
+        W_ = max(1, round(w * PPU)); H_ = max(1, round(W_ * im.height / im.width))
         sx, sy = scr(wx, wy, ground_h(wx, wy))
         base.alpha_composite(im.resize((W_, H_), Image.NEAREST), (round(sx - W_ / 2), round(sy - H_)))
     bx0, by0 = scr(1.5, 1.5, 14)[0], scr(1.5, 6.0, 14)[1]; bx1, by1 = scr(WX - 1.5, WY - 1.5, 0)
