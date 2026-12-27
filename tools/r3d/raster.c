@@ -1,0 +1,174 @@
+// Tiny offline 3D renderer for the "build in 3D, show as 2D" test.
+// Camera: the game's oblique top-down view. Screen x = x, screen y = y - z (y points south/toward the
+// viewer, z is up). Depth (nearer = larger) = y + z. Sun from the upper left (north-west, high).
+// Input (binary): int ntri; then per triangle: 3 x (pos xyz, normal xyz, uv) floats, int material, int part.
+// Output: out.rgba (W*H*4 bytes, straight alpha), out.id (W*H uint32 part*8+facing), out.hdr (W H x0 y0 S).
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define PA 0.5f
+#define PB 0.866f
+
+typedef struct { float p[3], n[3], uv[2]; } V;
+typedef struct { V v[3]; int mat, part; } T;
+
+static float fr(float x) { return x - floorf(x); }
+static float h2(int x, int y) { uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffff) / 65535.f; }
+static float vnoise(float x, float y) {
+  int ix = (int)floorf(x), iy = (int)floorf(y); float fx = x - ix, fy = y - iy;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  float a = h2(ix, iy), b = h2(ix + 1, iy), c = h2(ix, iy + 1), d = h2(ix + 1, iy + 1);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+static float fbm(float x, float y) { return 0.55f * vnoise(x, y) + 0.3f * vnoise(x * 2.1f, y * 2.1f) + 0.15f * vnoise(x * 4.3f, y * 4.3f); }
+
+// base colour for a material at uv (world units); returns alpha (0 = cut away)
+static int shade_mat(int m, float u, float v, float *c) {
+  float n = fbm(u * 0.9f, v * 0.9f);
+  switch (m) {
+  case 0: { // lime plaster, warm cream; weathering patches
+    float st = fbm(u * 0.4f + 7, v * 0.25f); st = st > 0.58f ? (st - 0.58f) * 0.9f : 0;
+    float g = fbm(u * 2.f, v * 2.f) * 0.05f;
+    c[0] = 0.97f - st - g; c[1] = 0.91f - st * 1.05f - g; c[2] = 0.78f - st * 1.25f - g; break; }
+  case 1: c[0] = 0.36f + 0.05f * n; c[1] = 0.22f + 0.03f * n; c[2] = 0.13f; break; // timber beams
+  case 2: { // barrel clay tiles: channels run down the slope (v), side by side in u; overlap steps along v
+    float cu = u / 1.0f, ch = floorf(cu), s = fr(cu);
+    float row = floorf(v / 1.3f + 0.5f * fmodf(ch, 2.f)), t = fr(v / 1.3f + 0.5f * fmodf(ch, 2.f));
+    float k = h2((int)ch, (int)row) * 0.12f;
+    float bulge = 0.62f + 0.55f * sinf(3.14159f * s);         // round tile: lit crown, dark gutters
+    float lip = t > 0.82f ? 0.6f : (t < 0.12f ? 1.15f : 1.f); // shadow under each overlap
+    c[0] = (0.8f - k) * bulge * lip; c[1] = (0.4f - k * 0.5f) * bulge * lip; c[2] = (0.25f - k * 0.3f) * bulge * lip;
+    if (fbm(u * 0.5f + 3, v * 0.5f) > 0.7f) { c[0] = c[0] * 0.75f + 0.08f; c[1] = c[1] * 0.75f + 0.14f; c[2] *= 0.75f; } // lichen
+    break; }
+  case 3: { // window glass: dark teal with a pale glint in the top-left of each pane
+    c[0] = 0.13f; c[1] = 0.2f; c[2] = 0.26f;
+    if (fr(u) < 0.35f && fr(v) < 0.3f) { c[0] = 0.45f; c[1] = 0.6f; c[2] = 0.66f; }
+    break; }
+  case 4: { // shutters: vertical planks
+    float s = fr(u / 0.45f); float k = s < 0.15f ? 0.7f : 1.f;
+    c[0] = (0.42f + 0.05f * n) * k; c[1] = (0.27f + 0.03f * n) * k; c[2] = 0.17f * k; break; }
+  case 5: { // door planks
+    float s = fr(u / 0.6f); float k = s < 0.12f ? 0.68f : 1.f;
+    c[0] = (0.47f + 0.05f * n) * k; c[1] = (0.31f + 0.03f * n) * k; c[2] = 0.19f * k; break; }
+  case 6: { // stone footing: coursed blocks
+    float row = floorf(v / 0.8f), s = fr(u / 1.4f + 0.5f * fmodf(row, 2.f)), t = fr(v / 0.8f);
+    float k = 0.55f + 0.12f * h2((int)floorf(u / 1.4f + 0.5f * fmodf(row, 2.f)), (int)row);
+    if (s < 0.07f || t < 0.12f) k *= 0.65f;
+    c[0] = k; c[1] = k * 0.97f; c[2] = k * 0.92f; break; }
+  case 7: { // awning: red and cream stripes
+    int st = ((int)floorf(u / 1.0f)) & 1; float sh = 1.f - 0.25f * fr(v);
+    if (st) { c[0] = 0.78f * sh; c[1] = 0.14f * sh; c[2] = 0.12f * sh; } else { c[0] = 0.95f * sh; c[1] = 0.9f * sh; c[2] = 0.8f * sh; }
+    break; }
+  case 8: { // palm trunk: warm grey-brown with ring scars
+    float t = fr(v / 0.8f); float k = t < 0.3f ? 0.7f : 1.f;
+    c[0] = (0.66f + 0.06f * n) * k; c[1] = (0.52f + 0.05f * n) * k; c[2] = (0.36f + 0.03f * n) * k; break; }
+  case 9: { // palm frond: u = across (-1..1), v = along 0..1. Leaflets cut out.
+    float w = sinf(3.14159f * fminf(v * 1.1f, 1.f)) * 0.95f + 0.08f;
+    float au = fabsf(u);
+    if (au > w) return 0;
+    float lf = fr(v * 11.f - au * 1.4f);
+    if (au > 0.18f && lf > 0.78f) return 0;
+    float g = 0.8f + 0.35f * (1.f - au) * (lf < 0.4f ? 1.f : 0.6f);
+    c[0] = (0.36f + 0.18f * v) * g; c[1] = (0.66f + 0.06f * (1 - v)) * g; c[2] = (0.14f + 0.05f * v) * g;
+    if (au < 0.1f) { c[0] = 0.7f; c[1] = 0.62f; c[2] = 0.3f; }
+    break; }
+  case 10: c[0] = 0.5f; c[1] = 0.46f; c[2] = 0.42f; break; // chimney / sill stone
+  case 11: c[0] = 0.62f; c[1] = 0.45f; c[2] = 0.18f; break; // coconuts
+  default: c[0] = c[1] = c[2] = 1; }
+  return 1;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 4) { fprintf(stderr, "raster in.bin S outprefix\n"); return 1; }
+  FILE *f = fopen(argv[1], "rb"); int nt; if (fread(&nt, 4, 1, f) != 1) return 1;
+  T *t = malloc(sizeof(T) * nt);
+  for (int i = 0; i < nt; i++) { if (fread(t[i].v, sizeof(V), 3, f) != 3 || fread(&t[i].mat, 4, 2, f) != 2) return 1; }
+  fclose(f);
+  float S = atof(argv[2]);
+  // screen bounds
+  float x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (int i = 0; i < nt; i++) for (int k = 0; k < 3; k++) {
+    float *p = t[i].v[k].p, sx = p[0], sy = PA * p[1] - PB * p[2];
+    if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+  }
+  x0 -= 0.5f; y0 -= 0.5f; x1 += 0.5f; y1 += 0.5f;
+  int W = (int)ceilf((x1 - x0) * S), H = (int)ceilf((y1 - y0) * S);
+  // sun
+  float L[3] = {-0.6f, 0.3f, 0.75f}; float ll = sqrtf(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]); for (int k = 0; k < 3; k++) L[k] /= ll;
+  float e1[3] = {L[1], -L[0], 0}; float l1 = sqrtf(e1[0] * e1[0] + e1[1] * e1[1]); e1[0] /= l1; e1[1] /= l1;
+  float e2[3] = {L[1] * e1[2] - L[2] * e1[1], L[2] * e1[0] - L[0] * e1[2], L[0] * e1[1] - L[1] * e1[0]};
+  // shadow map
+  float SS = S * 0.75f; float u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (int i = 0; i < nt; i++) for (int k = 0; k < 3; k++) {
+    float *p = t[i].v[k].p; float a = p[0] * e1[0] + p[1] * e1[1] + p[2] * e1[2], b = p[0] * e2[0] + p[1] * e2[1] + p[2] * e2[2];
+    if (a < u0) u0 = a; if (a > u1) u1 = a; if (b < v0) v0 = b; if (b > v1) v1 = b;
+  }
+  u0 -= 1; v0 -= 1; int SW = (int)((u1 - u0 + 2) * SS), SH = (int)((v1 - v0 + 2) * SS);
+  float *sm = malloc(sizeof(float) * SW * SH); for (int i = 0; i < SW * SH; i++) sm[i] = -1e9f;
+  for (int i = 0; i < nt; i++) {
+    float X[3], Y[3], D[3], U[3], VV[3];
+    for (int k = 0; k < 3; k++) { float *p = t[i].v[k].p;
+      X[k] = (p[0] * e1[0] + p[1] * e1[1] + p[2] * e1[2] - u0) * SS; Y[k] = (p[0] * e2[0] + p[1] * e2[1] + p[2] * e2[2] - v0) * SS;
+      D[k] = p[0] * L[0] + p[1] * L[1] + p[2] * L[2]; U[k] = t[i].v[k].uv[0]; VV[k] = t[i].v[k].uv[1]; }
+    float ar = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (fabsf(ar) < 1e-6f) continue;
+    int bx0 = fmaxf(0, floorf(fminf(X[0], fminf(X[1], X[2])))), bx1 = fminf(SW - 1, ceilf(fmaxf(X[0], fmaxf(X[1], X[2]))));
+    int by0 = fmaxf(0, floorf(fminf(Y[0], fminf(Y[1], Y[2])))), by1 = fminf(SH - 1, ceilf(fmaxf(Y[0], fmaxf(Y[1], Y[2]))));
+    for (int y = by0; y <= by1; y++) for (int x = bx0; x <= bx1; x++) {
+      float px = x + 0.5f, py = y + 0.5f;
+      float w0 = ((X[1] - px) * (Y[2] - py) - (X[2] - px) * (Y[1] - py)) / ar, w1 = ((X[2] - px) * (Y[0] - py) - (X[0] - px) * (Y[2] - py)) / ar, w2 = 1 - w0 - w1;
+      if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+      if (t[i].mat == 9) { float c[3]; if (!shade_mat(9, w0 * U[0] + w1 * U[1] + w2 * U[2], w0 * VV[0] + w1 * VV[1] + w2 * VV[2], c)) continue; }
+      float d = w0 * D[0] + w1 * D[1] + w2 * D[2]; if (d > sm[y * SW + x]) sm[y * SW + x] = d;
+    }
+  }
+  // main pass
+  float *zb = malloc(sizeof(float) * W * H); uint8_t *rgba = calloc(W * H, 4); uint32_t *id = calloc(W * H, 4);
+  for (int i = 0; i < W * H; i++) zb[i] = -1e9f;
+  for (int i = 0; i < nt; i++) {
+    float X[3], Y[3], Z[3];
+    for (int k = 0; k < 3; k++) { float *p = t[i].v[k].p; X[k] = (p[0] - x0) * S; Y[k] = (PA * p[1] - PB * p[2] - y0) * S; Z[k] = PB * p[1] + PA * p[2]; }
+    float ar = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (fabsf(ar) < 1e-6f) continue;
+    int bx0 = fmaxf(0, floorf(fminf(X[0], fminf(X[1], X[2])))), bx1 = fminf(W - 1, ceilf(fmaxf(X[0], fmaxf(X[1], X[2]))));
+    int by0 = fmaxf(0, floorf(fminf(Y[0], fminf(Y[1], Y[2])))), by1 = fminf(H - 1, ceilf(fmaxf(Y[0], fmaxf(Y[1], Y[2]))));
+    for (int y = by0; y <= by1; y++) for (int x = bx0; x <= bx1; x++) {
+      float px = x + 0.5f, py = y + 0.5f;
+      float w0 = ((X[1] - px) * (Y[2] - py) - (X[2] - px) * (Y[1] - py)) / ar, w1 = ((X[2] - px) * (Y[0] - py) - (X[0] - px) * (Y[2] - py)) / ar, w2 = 1 - w0 - w1;
+      if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+      float z = w0 * Z[0] + w1 * Z[1] + w2 * Z[2]; if (z <= zb[y * W + x]) continue;
+      V *a = &t[i].v[0], *b = &t[i].v[1], *c = &t[i].v[2];
+      float u = w0 * a->uv[0] + w1 * b->uv[0] + w2 * c->uv[0], v = w0 * a->uv[1] + w1 * b->uv[1] + w2 * c->uv[1];
+      float col[3]; if (!shade_mat(t[i].mat, u, v, col)) continue;
+      float P[3], N[3];
+      for (int k = 0; k < 3; k++) { P[k] = w0 * a->p[k] + w1 * b->p[k] + w2 * c->p[k]; N[k] = w0 * a->n[k] + w1 * b->n[k] + w2 * c->n[k]; }
+      float nl = sqrtf(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]) + 1e-9f; for (int k = 0; k < 3; k++) N[k] /= nl;
+      if (t[i].mat == 9 && (PB * N[1] + PA * N[2]) < 0) for (int k = 0; k < 3; k++) N[k] = -N[k]; // two-sided fronds
+      float ndl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
+      // shadow lookup (3x3 soft)
+      float su = (P[0] * e1[0] + P[1] * e1[1] + P[2] * e1[2] - u0) * SS, sv = (P[0] * e2[0] + P[1] * e2[1] + P[2] * e2[2] - v0) * SS;
+      float d = P[0] * L[0] + P[1] * L[1] + P[2] * L[2], lit = 0; int cnt = 0;
+      for (int oy = -1; oy <= 1; oy++) for (int ox = -1; ox <= 1; ox++) {
+        int sx = (int)su + ox, sy = (int)sv + oy; cnt++;
+        if (sx < 0 || sy < 0 || sx >= SW || sy >= SH || d >= sm[sy * SW + sx] - 0.12f) lit += 1;
+      }
+      lit /= cnt;
+      float dif = fmaxf(0, ndl) * lit;
+      float ao = 0.78f + 0.22f * fminf(1, P[2] / 2.5f); // darker near the ground
+      float sky = 0.66f + 0.1f * N[2];
+      float k = (sky + 0.6f * dif) * ao;
+      // warm light, cool shade
+      float r = col[0] * (k + 0.05f * dif), g = col[1] * k, bb = col[2] * (k - 0.06f * dif + 0.04f * (1 - lit));
+      zb[y * W + x] = z;
+      uint8_t *o = rgba + 4 * (y * W + x);
+      o[0] = fminf(255, r * 255); o[1] = fminf(255, g * 255); o[2] = fminf(255, fmaxf(0, bb) * 255); o[3] = 255;
+      id[y * W + x] = (uint32_t)(t[i].part + 1);
+    }
+  }
+  char fn[512];
+  snprintf(fn, sizeof fn, "%s.rgba", argv[3]); f = fopen(fn, "wb"); fwrite(rgba, 4, W * H, f); fclose(f);
+  snprintf(fn, sizeof fn, "%s.id", argv[3]); f = fopen(fn, "wb"); fwrite(id, 4, W * H, f); fclose(f);
+  snprintf(fn, sizeof fn, "%s.z", argv[3]); f = fopen(fn, "wb"); fwrite(zb, 4, W * H, f); fclose(f);
+  snprintf(fn, sizeof fn, "%s.hdr", argv[3]); f = fopen(fn, "w"); fprintf(f, "%d %d %f %f %f\n", W, H, x0, y0, S); fclose(f);
+  return 0;
+}
