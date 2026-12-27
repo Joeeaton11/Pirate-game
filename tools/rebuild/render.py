@@ -7,17 +7,21 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 X0, Y0, S = -620, -580, 6
 OUT = '/tmp/rb'; os.makedirs(OUT, exist_ok=True)
 
+CODE = os.environ.get('CODE') == '1'  # code look: code-drawn ground (git 02fe11b tiles, extracted to /tmp/codetiles) and code sprites
 def ground():
-    D = os.path.join(ROOT, 'assets/sprites/tortuga_town/plan_tiles/')
+    D = '/tmp/codetiles/' if CODE else os.path.join(ROOT, 'assets/sprites/tortuga_town/plan_tiles/')
     im = Image.new('RGBA', (1860 * 4, 1680 * 4))
     for r in range(4):
         for c in range(4):
-            im.paste(Image.open(D + f'tile_{r}_{c}.jpg').convert('RGBA'), (c * 1860, r * 1680))
+            im.paste(Image.open(D + f'tile_{r}_{c}.' + ('png' if CODE else 'jpg')).convert('RGBA'), (c * 1860, r * 1680))
     return im
 
 def table(ts, name):
     src = open(os.path.join(ROOT, 'src/blueprint', ts)).read()
-    files = {m.group(1): m.group(2) for m in re.finditer(r"^  (\w+): \{ src: require\('\.\./\.\./([^']+)'\)", src, re.M)}
+    files = {}
+    for m in re.finditer(r"^  (\w+): \{ src: require\('\.\./\.\./([^']+)'\)([^\n]*)", src, re.M):
+        c = re.search(r"code: require\('\.\./\.\./([^']+)'\)", m.group(3))
+        files[m.group(1)] = c.group(1) if (CODE and c) else m.group(2)
     slots = [(a, float(x), float(y), float(w)) for a, x, y, w in
              re.findall(r"\['(\w+)', ([-\d.]+), ([-\d.]+), ([-\d.]+)\]", src.split(name)[1])]
     return files, slots
