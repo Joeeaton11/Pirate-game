@@ -8,8 +8,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define PA 0.5f
-#define PB 0.866f
+static float PA = 0.5f, PB = 0.866f;
+static int AW = 0, AH = 0; static float AOX, AOY, APPU; static uint8_t *ALB = 0;
+static float h2(int x, int y);
+static void vor(float x, float y, float *f1, float *f2, int *cid, float *dx, float *dy) {
+  int ix = (int)floorf(x), iy = (int)floorf(y); *f1 = *f2 = 9;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    int cx = ix + i, cy = iy + j; float px = cx + 0.15f + 0.7f * h2(cx, cy), py = cy + 0.15f + 0.7f * h2(cy * 7 + 3, cx * 13 + 1);
+    float d = sqrtf((px - x) * (px - x) + (py - y) * (py - y));
+    if (d < *f1) { *f2 = *f1; *f1 = d; *cid = cx * 92837 + cy * 1231; *dx = x - px; *dy = y - py; } else if (d < *f2) *f2 = d;
+  }
+}
 
 typedef struct { float p[3], n[3], uv[2]; } V;
 typedef struct { V v[3]; int mat, part; } T;
@@ -82,6 +91,28 @@ static int shade_mat(int m, float u, float v, float *c) {
   case 12: { float s = fr(v / 0.5f); float k = s < 0.14f ? 0.62f : 1.f; c[0] = (0.6f + 0.06f * n) * k; c[1] = (0.43f + 0.04f * n) * k; c[2] = 0.26f * k; break; }
   case 13: { float h = h2((int)floorf(u * 3), (int)floorf(v * 3)); if (h > 0.55f) { if (h > 0.8f) { c[0] = 0.92f; c[1] = 0.3f; c[2] = 0.35f; } else { c[0] = 0.98f; c[1] = 0.85f; c[2] = 0.3f; } } else { c[0] = 0.2f; c[1] = 0.45f; c[2] = 0.15f; } break; }
   case 14: c[0] = 0.25f; c[1] = 0.33f; c[2] = 0.36f; break; // iron
+  case 30: { // painted ground albedo, looked up by world x,y (u,v)
+    int ax = (int)floorf((u - AOX) * APPU), ay = (int)floorf((v - AOY) * APPU);
+    if (!ALB || ax < 0 || ay < 0 || ax >= AW || ay >= AH) { c[0] = 1; c[1] = 0; c[2] = 1; break; }
+    uint8_t *a = ALB + 3 * (ay * AW + ax); c[0] = a[0] / 255.f; c[1] = a[1] / 255.f; c[2] = a[2] / 255.f; break; }
+  case 31: { // cliff rock: Voronoi fractured chunks in (x + y, height) so faces never stretch (triplanar-style)
+    float f1, f2, dx, dy; int id; vor(u * 0.55f, v * 0.75f, &f1, &f2, &id, &dx, &dy);
+    float k = 0.42f + 0.16f * h2(id, 7);
+    float hl = -(dx + dy) * 0.6f; k *= 1.f + hl;            // lit upper-left of each chunk
+    if (f2 - f1 < 0.09f) k *= 0.45f;                        // cracks
+    c[0] = k * 0.98f; c[1] = k * 0.93f; c[2] = k * 0.9f;
+    if (fbm(u * 0.4f, v * 0.4f) > 0.66f) { c[0] *= 0.8f; c[1] *= 1.05f; c[2] *= 0.7f; } // moss
+    break; }
+  case 32: { // waterfall: white water streaks falling
+    float st = fbm(u * 3.f, v * 0.25f);
+    float k = 0.7f + 0.35f * st; c[0] = 0.75f * k; c[1] = 0.92f * k; c[2] = 0.98f * k;
+    if (st < 0.42f) { c[0] = 0.35f; c[1] = 0.72f; c[2] = 0.8f; }
+    break; }
+  case 33: { // cobbles: Voronoi stones in (x, y + height)
+    float f1, f2, dx, dy; int id; vor(u * 1.1f, v * 1.4f, &f1, &f2, &id, &dx, &dy);
+    float k = 0.55f + 0.12f * h2(id, 3); k *= 1.f - (dx + dy) * 0.35f;
+    if (f2 - f1 < 0.12f) k *= 0.55f;
+    c[0] = k * 1.0f; c[1] = k * 0.95f; c[2] = k * 0.86f; break; }
   default: c[0] = c[1] = c[2] = 1; }
   return 1;
 }
@@ -93,6 +124,10 @@ int main(int argc, char **argv) {
   for (int i = 0; i < nt; i++) { if (fread(t[i].v, sizeof(V), 3, f) != 3 || fread(&t[i].mat, 4, 2, f) != 2) return 1; }
   fclose(f);
   float S = atof(argv[2]);
+  if (getenv("R3D_PA")) PA = atof(getenv("R3D_PA")); if (getenv("R3D_PB")) PB = atof(getenv("R3D_PB"));
+  if (argc > 4) { char fn2[512]; snprintf(fn2, sizeof fn2, "%s.hdr", argv[4]); FILE *g = fopen(fn2, "r");
+    if (fscanf(g, "%d %d %f %f %f", &AW, &AH, &AOX, &AOY, &APPU) != 5) return 1; fclose(g);
+    snprintf(fn2, sizeof fn2, "%s.rgb", argv[4]); g = fopen(fn2, "rb"); ALB = malloc(AW * AH * 3); if (fread(ALB, 3, AW * AH, g) != (size_t)(AW * AH)) return 1; fclose(g); }
   // screen bounds
   float x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (int i = 0; i < nt; i++) for (int k = 0; k < 3; k++) {
@@ -150,6 +185,7 @@ int main(int argc, char **argv) {
       for (int k = 0; k < 3; k++) { P[k] = w0 * a->p[k] + w1 * b->p[k] + w2 * c->p[k]; N[k] = w0 * a->n[k] + w1 * b->n[k] + w2 * c->n[k]; }
       float nl = sqrtf(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]) + 1e-9f; for (int k = 0; k < 3; k++) N[k] /= nl;
       if (t[i].mat == 9 && (PB * N[1] + PA * N[2]) < 0) for (int k = 0; k < 3; k++) N[k] = -N[k]; // two-sided fronds
+      if (t[i].mat == 33 && N[2] < 0.8f) { col[0] *= 0.55f; col[1] *= 0.55f; col[2] *= 0.6f; } // stair risers
       float ndl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
       // shadow lookup (3x3 soft)
       float su = (P[0] * e1[0] + P[1] * e1[1] + P[2] * e1[2] - u0) * SS, sv = (P[0] * e2[0] + P[1] * e2[1] + P[2] * e2[2] - v0) * SS;
@@ -160,7 +196,7 @@ int main(int argc, char **argv) {
       }
       lit /= cnt;
       float dif = fmaxf(0, ndl) * lit;
-      float ao = 0.78f + 0.22f * fminf(1, P[2] / 2.5f); // darker near the ground
+      float ao = getenv("R3D_NOAO") ? 1.f : 0.78f + 0.22f * fminf(1, P[2] / 2.5f); // darker near the ground
       float sky = 0.66f + 0.1f * N[2];
       float k = (sky + 0.6f * dif) * ao;
       // warm light, cool shade
