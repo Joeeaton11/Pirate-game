@@ -65,6 +65,24 @@ def smooth_curve(ctrl, n=200):
 
 
 POOLS = []
+
+
+def poisson(rfun, x0, y0, x1, y1, rng, k=24, rmin=1.0):
+    """Bridson Poisson-disk sampling with a variable radius r(x, y)"""
+    cell = rmin / math.sqrt(2); gw, gh = int((x1 - x0) / cell) + 1, int((y1 - y0) / cell) + 1
+    grid = {}; pts = []; active = []
+    def add(p): pts.append(p); active.append(p); grid.setdefault((int((p[0] - x0) / cell), int((p[1] - y0) / cell)), []).append(p)
+    add((rng.uniform(x0, x1), rng.uniform(y0, y1)))
+    while active:
+        i = int(rng.integers(len(active))); p = active[i]; r = rfun(*p); ok = False
+        for _ in range(k):
+            a = rng.uniform(0, 2 * math.pi); d = rng.uniform(r, 2 * r); q = (p[0] + d * math.cos(a), p[1] + d * math.sin(a))
+            if not (x0 <= q[0] < x1 and y0 <= q[1] < y1): continue
+            rq = rfun(*q); n = int(math.ceil(max(r, rq) / cell)); gx, gy = int((q[0] - x0) / cell), int((q[1] - y0) / cell)
+            if all(math.hypot(q[0] - o[0], q[1] - o[1]) >= rq for xx in range(gx - n, gx + n + 1) for yy in range(gy - n, gy + n + 1) for o in grid.get((xx, yy), ())):
+                add(q); ok = True; break
+        if not ok: active.pop(i)
+    return pts
 RIVER = smooth_curve([(78, -2), (84, 18), (72, 36), (80, 56), (70, 74), (76, 92)])
 PATH = smooth_curve([(-2, 78), (22, 70), (38, 52), (60, 44), (95, 40), (122, 26)])
 
@@ -145,16 +163,31 @@ def main(out):
     # river banks: sand/dirt lip
     bank = (RDa < RWa + 1.2 + 0.8 * n1) & (Wa <= Ha)
     alb[bank] = dirt[bank] * np.array([1.05, 1.0, 0.9])
-    worn = (PDa > 2.6) & (PDa < 3.4 + 0.9 * fbm(AX * 0.5, AY * 0.5, 81)) & (Wa <= Ha)
-    alb[worn] = dirt[worn] * 0.8 + alb[worn] * 0.2
+    # path: sampled painted cobbles, edges worn away by an alpha mask (missing stones, dirt, grass creeping in)
+    cob = tex('cobble') * 1.05
+    wear = 0.9 * fbm(AX * 0.7, AY * 0.7, 81) + 0.35 * fbm(AX * 2.5, AY * 2.5, 82)
+    land = Wa <= Ha
+    core = (PDa < 2.6 - wear * 0.9) & land
+    hs = _hash(np.floor(AX * 1.5).astype(np.int64), np.floor(AY * 1.5).astype(np.int64), 83)
+    fray = (PDa >= 2.6 - wear * 0.9) & (PDa < 3.0 + 0.4 * wear) & land
+    alb[fray] = dirt[fray] * 0.85 + alb[fray] * 0.15
+    stones = fray & (hs > 0.55) & (PDa < 3.0)
+    alb[stones] = cob[stones]
+    alb[core] = cob[core]
+    tuft = (PDa > 1.6) & (PDa < 3.2) & (fbm(AX * 1.3, AY * 1.3, 84) > 0.68) & land
+    alb[tuft] = grass[tuft]
+    pe = core & ~np.roll(core, 1, 0) | core & ~np.roll(core, -1, 0) | core & ~np.roll(core, 1, 1) | core & ~np.roll(core, -1, 1)
+    alb[pe] *= 0.62
     # water: depth absorption, caustics, flow streaks running downstream
     depth = np.clip(Wa - Ha, 0, 3)
     shallow, deep = np.array([110, 215, 210]), np.array([22, 120, 150])
     a = np.clip(depth / 0.9, 0, 1)[..., None]
     wcol = shallow * (1 - a) + deep * a
-    caus = fbm(AX * 0.9, AY * 0.6 - 0.0, 31)
+    _, RAa = polyline_dist(AX, AY, RIVER)            # flow map: along-stream / across-stream coordinates
+    warp = 1.6 * fbm(AX * 0.15, AY * 0.15, 33)
+    caus = fbm(RAa * 0.35 + warp, RDa * 0.9, 31)
     wcol += (np.abs(caus - 0.5) < 0.04)[..., None] * 60 * (1 - a * 0.6)
-    flow = fbm(AX * 1.6, AY * 0.25, 41)
+    flow = fbm(RAa * 0.22 + warp, RDa * 1.5, 41)     # streaks bend with the river
     wcol += (flow > 0.7)[..., None] * np.array([70, 50, 40])
     foam = (np.abs(RDa - RWa + 0.6) < 0.35 + 0.25 * fbm(AX * 0.8, AY * 0.8, 51))
     isw = Wa > Ha
@@ -180,6 +213,21 @@ def main(out):
     rise = Hn[2:2 + Ha.shape[0]] - Ha
     foot = np.clip((rise - 1.0) / 3, 0, 1)[..., None] * (slope < 1.2)[..., None]
     alb = alb * (1 - 0.35 * foot)
+    # floor details by Poisson disk: grass tufts, flowers and pebbles (procedural, alpha-masked stamps)
+    grassy = (~isw) & (slope < 0.8) & (PDa > 3.6) & (RDa > RWa + 2.0)
+    det = poisson(lambda x, y: 1.3, 0.5, 0.5, WX - 0.5, WY - 0.5, rng, k=12, rmin=1.3)
+    for (dx_, dy_) in det:
+        px_, py_ = int(dx_ * PPU), int(dy_ * PPU)
+        if not (2 <= px_ < alb.shape[1] - 3 and 4 <= py_ < alb.shape[0] - 1) or not grassy[py_, px_]: continue
+        r_ = rng.random(); base_c = alb[py_, px_].copy()
+        if r_ < 0.6:   # grass tuft: 3 blades, dark and light
+            for bx_, h_ in ((-1, 3), (0, 4), (1, 2)):
+                for k_ in range(h_): alb[py_ - k_, px_ + bx_] = base_c * (0.62 if k_ < h_ - 1 else 1.25)
+        elif r_ < 0.82:  # flower
+            col = [(250, 240, 120), (240, 120, 150), (250, 250, 250), (170, 140, 240)][int(rng.integers(4))]
+            alb[py_ + 1, px_] = base_c * 0.6; alb[py_, px_] = col; alb[py_ - 1, px_] = col; alb[py_, px_ - 1] = col; alb[py_, px_ + 1] = col
+        else:          # pebble
+            alb[py_:py_ + 2, px_:px_ + 2] = (128, 124, 116); alb[py_, px_] = (175, 170, 160); alb[py_ + 2, px_:px_ + 2] = base_c * 0.6
     alb = np.clip(alb, 0, 255).astype(np.uint8)
     open('/tmp/terr_alb.rgb', 'wb').write(alb.tobytes())
     open('/tmp/terr_alb.hdr', 'w').write(f'{alb.shape[1]} {alb.shape[0]} 0 0 {PPU}\n')
@@ -190,6 +238,11 @@ def main(out):
     Nx, Ny, Nz = -gxS, -gyS, np.ones_like(S); nl = np.sqrt(Nx ** 2 + Ny ** 2 + 1); Nx, Ny, Nz = Nx / nl, Ny / nl, Nz / nl
     part_ground, part_rock, part_fall, part_path = m.newpart(), m.newpart(), m.newpart(), m.newpart(); part_riser = m.newpart()
     onpath = (PD < PWID) & ~(RD < RW + 1.0)
+    # displacement mapping: push steep (cliff) vertices out and sideways with noise so faces are jagged
+    slopeS = np.hypot(gxS, gyS); wgt = np.clip((slopeS - 1.0) / 1.5, 0, 1) * ~iswater * ~onpath
+    DY = wgt * 1.1 * (fbm(X * 0.6, S * 0.7, 111) - 0.4)
+    DX = wgt * 0.6 * (fbm(X * 0.5 + 7, S * 0.6, 112) - 0.5)
+    DZ = wgt * 0.5 * (fbm(X * 0.9, Y * 0.9, 113) - 0.5)
     for j in range(ny - 1):
         for i in range(nx - 1):
             q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
@@ -199,15 +252,19 @@ def main(out):
             path = any(onpath[b, a] for a, b in q)
             if wet and dz > 0.5: mat, part = 32, part_fall
             elif dz > 0.75 and not path: mat, part = 31, part_rock
-            elif path: mat, part = 33, (part_riser if dz > 0.45 else part_path)
+            elif path: mat, part = (34, part_riser) if dz > 0.45 else (30, part_path)
             else: mat, part = 30, part_ground
-            P = [(xs[a], ys[b], S[b, a]) for a, b in q]
+            P = [(xs[a] + DX[b, a], ys[b] + DY[b, a], S[b, a] + DZ[b, a]) for a, b in q]
             N = [(Nx[b, a], Ny[b, a], Nz[b, a]) for a, b in q]
-            if mat == 30 or mat == 32: UV = [(xs[a], ys[b]) if mat == 30 else (xs[a], -S[b, a]) for a, b in q]
+            if mat in (30, 34): UV = [(xs[a], ys[b]) for a, b in q]
+            elif mat == 32: UV = [(xs[a], -S[b, a]) for a, b in q]
             elif mat == 31: UV = [(xs[a] + 0.5 * ys[b], -S[b, a]) for a, b in q]
             else: UV = [(xs[a], ys[b] - S[b, a]) for a, b in q]
-            m.tri(P[0], P[1], P[2], mat, part, N[0], N[1], N[2], UV[0], UV[1], UV[2])
-            m.tri(P[0], P[2], P[3], mat, part, N[0], N[2], N[3], UV[0], UV[2], UV[3])
+            if mat == 31:   # faceted rock: flat face normals
+                m.tri(P[0], P[1], P[2], mat, part, uva=UV[0], uvb=UV[1], uvc=UV[2]); m.tri(P[0], P[2], P[3], mat, part, uva=UV[0], uvb=UV[2], uvc=UV[3])
+            else:
+                m.tri(P[0], P[1], P[2], mat, part, N[0], N[1], N[2], UV[0], UV[1], UV[2])
+                m.tri(P[0], P[2], P[3], mat, part, N[0], N[2], N[3], UV[0], UV[2], UV[3])
     # bridge where the path crosses the river
     pd_c, _ = polyline_dist(np.array(RIVER)[:, 0], np.array(RIVER)[:, 1], PATH)
     ci = int(np.argmin(pd_c)); bx, by = RIVER[ci]
@@ -270,7 +327,7 @@ def main(out):
         return (hh.max() - hh.min() < tol) and bool((rd > rw + rmin).all()) and (pd.min() > pw + 2.0)
         return (hh.max() - hh.min() < 0.6) and bool((rd > rw + 3).all()) and (pd.min() > pw + 2.5)
     sprites = []
-    house = Image.open(os.path.join(ROOT, 'assets/r3d_test/house_3d.png'))
+    house = Image.open('/tmp/house_tex.png')
     for hx, hy in [(30, 30), (24, 34), (36, 26), (20, 24), (40, 34), (16, 40)]:
         if flat_ok(hx, hy - 6, 7): sprites.append((hy, house, hx, hy, 17.67)); break
     placed = [(s_[2], s_[3] - 4) for s_ in sprites] + [(s_[2] + dx, s_[3] - 4) for s_ in sprites for dx in (-6, 6)]
@@ -283,30 +340,28 @@ def main(out):
     def load(n): return Image.open(os.path.join(ROOT, 'assets/recovered', n + '.png')).convert('RGBA')
     palms = [(load(f'palm_{i}'), w) for i, w in ((0, 15), (1, 13.67), (2, 13), (3, 13), (4, 13), (5, 14), (6, 14), (7, 14))] + [(palm, 14.2)]
     broad = [(load(f'tree_{i}'), 16.33) for i in range(4)] + [(load(f'jungle_{i}'), 15.33) for i in range(4)]
+    fract = [(Image.open(os.path.join(ROOT, f'assets/r3d_test/ftree{i}.png')), wv) for i, wv in ((1, 14.3), (2, 16.8), (3, 15.0))]
     bush = Image.open(os.path.join(ROOT, 'assets/sprites/tortuga_town/v3/bush.png')).convert('RGBA')
     rock = load('rock_3'); stump = load('stump_0')
     HOUSE = [(s_[2], s_[3]) for s_ in sprites]
     def free(px, py, r):
-        if any(abs(px - hx) < 11 and hy - 13 < py < hy + 20 for hx, hy in HOUSE): return False
+        if any(abs(px - hx) < 11 and hy - 13 < py < hy + 18 for hx, hy in HOUSE): return False
         if abs(px - bx) < 9 and by - 8 < py < by + 18: return False
         return all(math.hypot(px - a, py - b) >= r for a, b in placed)
-    # trees in loose clusters: palms low down and by the river, broadleaf and jungle trees up the terraces
-    centres = [(rng.uniform(5, WX - 5), rng.uniform(10, WY - 2)) for _ in range(18)]
-    for cx, cy in centres:
-        for _ in range(int(rng.integers(4, 9))):
-            px, py = cx + rng.normal(0, 5), cy + rng.normal(0, 4)
-            if not (3 < px < WX - 3 and 7 < py < WY - 1) or not free(px, py, 6.0) or not flat_ok(px, py, 1.0, 1.4, 1.5): continue
-            hh = ground_h(px, py); _, _, rd, rw, _, _, _ = build_height(np.array([px]), np.array([py]))
-            near_river = rd[0] < rw[0] + 9
-            pool = palms if (near_river and rng.random() < 0.8) or rng.random() < 0.35 else broad
-            im, w = pool[int(rng.integers(len(pool)))]
-            w *= rng.uniform(0.9, 1.08)
-            sprites.append((py, im, px, py, w)); placed.append((px, py))
-    for _ in range(400):  # bushes and stumps filling gaps
-        px, py = rng.uniform(3, WX - 3), rng.uniform(7, WY - 1)
-        if len([s_ for s_ in sprites if s_[1] in (bush, stump)]) > 26: break
-        if not free(px, py, 3.2) or not flat_ok(px, py, 0.8): continue
-        im, w = (bush, rng.uniform(3.2, 4.6)) if rng.random() < 0.88 else (stump, 4)
+    # trees by Poisson disk: radius shrinks where a density field says "wood", grows in the meadows
+    def tree_r(x, y):
+        d = fbm(x * 0.045, y * 0.045, 121); d = np.clip((d - 0.38) / 0.3, 0, 1)
+        return float(6.0 + 10.0 * (1 - d))
+    for px, py in poisson(tree_r, 3, 7, WX - 3, WY - 1, rng, rmin=6.0):
+        if not free(px, py, 5.0) or not flat_ok(px, py, 1.0, 1.4, 1.5): continue
+        _, _, rd, rw, _, _, _ = build_height(np.array([px]), np.array([py]))
+        roll = rng.random()
+        pool = palms if (rd[0] < rw[0] + 9 and roll < 0.75) or roll < 0.25 else (fract if roll < 0.62 else broad)
+        im, w = pool[int(rng.integers(len(pool)))]
+        sprites.append((py, im, px, py, w * rng.uniform(0.9, 1.08))); placed.append((px, py))
+    for px, py in poisson(lambda x, y: 3.4, 3, 7, WX - 3, WY - 1, rng, rmin=3.4):  # bushes and stumps
+        if rng.random() < 0.7 or not free(px, py, 3.0) or not flat_ok(px, py, 0.8): continue
+        im, w = (bush, rng.uniform(3.2, 4.6)) if rng.random() < 0.9 else (stump, 4)
         sprites.append((py, im, px, py, w)); placed.append((px, py))
     # boulders at the feet of the cliffs
     nb = 0

@@ -11,6 +11,13 @@
 static float PA = 0.5f, PB = 0.866f;
 static int AW = 0, AH = 0; static float AOX, AOY, APPU; static uint8_t *ALB = 0;
 static float h2(int x, int y);
+static int NT = 0, TW[8], TH[8]; static float TP[8]; static uint8_t *TX[8];
+static void texs(int k, float u, float v, float *c) { // mirrored-repeat texture lookup, u,v in world units
+  int w = TW[k], h = TH[k]; int x = (int)floorf(u * TP[k]), y = (int)floorf(v * TP[k]);
+  x %= 2 * w; if (x < 0) x += 2 * w; if (x >= w) x = 2 * w - 1 - x;
+  y %= 2 * h; if (y < 0) y += 2 * h; if (y >= h) y = 2 * h - 1 - y;
+  uint8_t *p = TX[k] + 3 * (y * w + x); c[0] = p[0] / 255.f; c[1] = p[1] / 255.f; c[2] = p[2] / 255.f;
+}
 static void vor(float x, float y, float *f1, float *f2, int *cid, float *dx, float *dy) {
   int ix = (int)floorf(x), iy = (int)floorf(y); *f1 = *f2 = 9;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -113,7 +120,16 @@ static int shade_mat(int m, float u, float v, float *c) {
     float k = 0.55f + 0.12f * h2(id, 3); k *= 1.f - (dx + dy) * 0.35f;
     if (f2 - f1 < 0.12f) k *= 0.55f;
     c[0] = k * 1.0f; c[1] = k * 0.95f; c[2] = k * 0.86f; break; }
-  default: c[0] = c[1] = c[2] = 1; }
+  case 34: return shade_mat(30, u, v, c); // albedo ground on stair risers (darkened later)
+  case 15: { // leaf clumps: alpha-masked leaves, light tops, dark undersides
+    float f = fbm(u * 2.2f, v * 2.2f);
+    if (f < 0.22f) return 0;
+    float k = 0.8f + 0.5f * (f - 0.3f);
+    c[0] = 0.2f * k; c[1] = 0.48f * k; c[2] = 0.13f * k; break; }
+  case 16: { float s = fbm(u * 1.5f, v * 6.f); c[0] = 0.4f + 0.1f * s; c[1] = 0.27f + 0.06f * s; c[2] = 0.16f; break; } // bark
+  default:
+    if (m >= 40 && m < 40 + NT) { texs(m - 40, u, v, c); c[0] *= 1.22f; c[1] *= 1.22f; c[2] *= 1.22f; break; }
+    c[0] = c[1] = c[2] = 1; }
   return 1;
 }
 
@@ -124,6 +140,13 @@ int main(int argc, char **argv) {
   for (int i = 0; i < nt; i++) { if (fread(t[i].v, sizeof(V), 3, f) != 3 || fread(&t[i].mat, 4, 2, f) != 2) return 1; }
   fclose(f);
   float S = atof(argv[2]);
+  { char *e = getenv("R3D_TEX"); if (e) { char buf[4096]; strncpy(buf, e, sizeof buf - 1); buf[sizeof buf - 1] = 0;
+      for (char *tok = strtok(buf, ","); tok && NT < 8; tok = strtok(0, ",")) { char fn2[512]; float ppu = 6;
+        char *colon = strrchr(tok, ':'); if (colon) { *colon = 0; ppu = atof(colon + 1); }
+        snprintf(fn2, sizeof fn2, "%s.hdr", tok); FILE *g = fopen(fn2, "r"); if (!g) return 2;
+        if (fscanf(g, "%d %d", &TW[NT], &TH[NT]) != 2) return 2; fclose(g);
+        snprintf(fn2, sizeof fn2, "%s.rgb", tok); g = fopen(fn2, "rb"); TX[NT] = malloc(TW[NT] * TH[NT] * 3);
+        if (fread(TX[NT], 3, TW[NT] * TH[NT], g) != (size_t)(TW[NT] * TH[NT])) return 2; fclose(g); TP[NT] = ppu; NT++; } } }
   if (getenv("R3D_PA")) PA = atof(getenv("R3D_PA")); if (getenv("R3D_PB")) PB = atof(getenv("R3D_PB"));
   if (argc > 4) { char fn2[512]; snprintf(fn2, sizeof fn2, "%s.hdr", argv[4]); FILE *g = fopen(fn2, "r");
     if (fscanf(g, "%d %d %f %f %f", &AW, &AH, &AOX, &AOY, &APPU) != 5) return 1; fclose(g);
@@ -160,7 +183,7 @@ int main(int argc, char **argv) {
       float px = x + 0.5f, py = y + 0.5f;
       float w0 = ((X[1] - px) * (Y[2] - py) - (X[2] - px) * (Y[1] - py)) / ar, w1 = ((X[2] - px) * (Y[0] - py) - (X[0] - px) * (Y[2] - py)) / ar, w2 = 1 - w0 - w1;
       if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-      if (t[i].mat == 9) { float c[3]; if (!shade_mat(9, w0 * U[0] + w1 * U[1] + w2 * U[2], w0 * VV[0] + w1 * VV[1] + w2 * VV[2], c)) continue; }
+      if (t[i].mat == 9 || t[i].mat == 15) { float c[3]; if (!shade_mat(t[i].mat, w0 * U[0] + w1 * U[1] + w2 * U[2], w0 * VV[0] + w1 * VV[1] + w2 * VV[2], c)) continue; }
       float d = w0 * D[0] + w1 * D[1] + w2 * D[2]; if (d > sm[y * SW + x]) sm[y * SW + x] = d;
     }
   }
@@ -184,8 +207,8 @@ int main(int argc, char **argv) {
       float P[3], N[3];
       for (int k = 0; k < 3; k++) { P[k] = w0 * a->p[k] + w1 * b->p[k] + w2 * c->p[k]; N[k] = w0 * a->n[k] + w1 * b->n[k] + w2 * c->n[k]; }
       float nl = sqrtf(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]) + 1e-9f; for (int k = 0; k < 3; k++) N[k] /= nl;
-      if (t[i].mat == 9 && (PB * N[1] + PA * N[2]) < 0) for (int k = 0; k < 3; k++) N[k] = -N[k]; // two-sided fronds
-      if (t[i].mat == 33 && N[2] < 0.8f) { col[0] *= 0.55f; col[1] *= 0.55f; col[2] *= 0.6f; } // stair risers
+      if ((t[i].mat == 9 || t[i].mat == 15) && (PB * N[1] + PA * N[2]) < 0) for (int k = 0; k < 3; k++) N[k] = -N[k]; // two-sided fronds
+      if ((t[i].mat == 33 || t[i].mat == 34) && N[2] < 0.8f) { col[0] *= 0.55f; col[1] *= 0.55f; col[2] *= 0.6f; } // stair risers
       float ndl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
       // shadow lookup (3x3 soft)
       float su = (P[0] * e1[0] + P[1] * e1[1] + P[2] * e1[2] - u0) * SS, sv = (P[0] * e2[0] + P[1] * e2[1] + P[2] * e2[2] - v0) * SS;
@@ -200,6 +223,7 @@ int main(int argc, char **argv) {
       float sky = 0.66f + 0.1f * N[2];
       float k = (sky + 0.6f * dif) * ao;
       // warm light, cool shade
+      if (t[i].mat == 15) { float q = floorf(k * 4.f) / 4.f + 0.12f; k = q; if (q > 0.95f) { col[0] *= 1.6f; col[1] *= 1.15f; } }
       float r = col[0] * (k + 0.05f * dif), g = col[1] * k, bb = col[2] * (k - 0.06f * dif + 0.04f * (1 - lit));
       zb[y * W + x] = z;
       uint8_t *o = rgba + 4 * (y * W + x);

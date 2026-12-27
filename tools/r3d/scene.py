@@ -92,8 +92,9 @@ def house():
     W2, D = 8.0, 14.0        # half width, depth
     J = 0.6                  # upper floor jetty
     m.box(-W2, W2, -D, 0, 0, 1.2, STONE)                         # footing
-    m.box(-W2 + 0.2, W2 - 0.2, -D, -0.2, 1.2, 8.0, PLASTER)      # ground floor
-    m.box(-W2, W2, -D, J, 8.0, 15.0, PLASTER)                    # upper floor (jettied)
+    PLASTER_ = 40 if os.environ.get('TEXSAMPLE') else PLASTER
+    m.box(-W2 + 0.2, W2 - 0.2, -D, -0.2, 1.2, 8.0, PLASTER_)      # ground floor
+    m.box(-W2, W2, -D, J, 8.0, 15.0, PLASTER_)                    # upper floor (jettied)
     # timber frame
     for x in (-W2 + 0.2, W2 - 0.9):
         m.box(x, x + 0.7, -0.4, 0.0, 1.2, 8.0, TIMBER)
@@ -112,7 +113,7 @@ def house():
         m.quad((x_out, J + 0.13, 9.0), (x_out - sgn * 0.6, J + 0.13, 9.0), (x_in - sgn * 0.6, J + 0.13, 14.6), (x_in, J + 0.13, 14.6), TIMBER)
     # gable (front triangle) and its barge boards
     R = 23.0
-    m.tri((-W2, J, 15.0), (W2, J, 15.0), (0, J, R), PLASTER, m.newpart(), uva=(-W2, -15), uvb=(W2, -15), uvc=(0, -R))
+    m.tri((-W2, J, 15.0), (W2, J, 15.0), (0, J, R), PLASTER_, m.newpart(), uva=(-W2, -15), uvb=(W2, -15), uvc=(0, -R))
     OV = 0.8
     for sgn in (-1, 1):
         ex = sgn * (W2 + OV); ez = 15.0 - OV * (R - 15) / W2
@@ -120,7 +121,10 @@ def house():
         slope = math.hypot(ex, R - ez)
         a, b = (ex, J + 1.0, ez), (0, J + 1.0, R)
         c, d = (0, -D - 0.8, R), (ex, -D - 0.8, ez)
-        m.quad(b, a, d, c, TILE, [(J + 1, 0), (J + 1, slope), (-D - 0.8, slope), (-D - 0.8, 0)])
+        if os.environ.get('TEXSAMPLE'):  # sampled painted tiles: texture x across the slope, y along the ridge
+            m.quad(b, a, d, c, 41, [(0, (J + 1) * 0.5), (slope * 0.75 * sgn, (J + 1) * 0.5), (slope * 0.75 * sgn, (-D - 0.8) * 0.5), (0, (-D - 0.8) * 0.5)])
+        else:
+            m.quad(b, a, d, c, TILE, [(J + 1, 0), (J + 1, slope), (-D - 0.8, slope), (-D - 0.8, 0)])
         # barge board along the front edge of the slope
         th = 0.55
         m.quad((0, J + 1.05, R + 0.25), (ex, J + 1.05, ez + 0.25), (ex, J + 1.05, ez - th), (0, J + 1.05, R - th), TIMBER)
@@ -210,6 +214,80 @@ def palm():
     return m
 
 
+def write_tex(name, img):
+    img = img.convert('RGB'); open(f'/tmp/t_{name}.rgb', 'wb').write(img.tobytes())
+    open(f'/tmp/t_{name}.hdr', 'w').write(f'{img.width} {img.height}\n'); return f'/tmp/t_{name}'
+
+
+def house_textures():
+    """texture sampling: roof tiles and plaster cut from the painted town house, at 6 px per unit"""
+    t = Image.open(os.path.join(ROOT, 'assets/recovered/town_1.png')).convert('RGB')
+    t = t.resize((t.width // 3, t.height // 3), Image.NEAREST)
+    roof = write_tex('roof', t.crop((82, 36, 97, 58)))
+    plaster = write_tex('plaster', t.crop((21, 86, 29, 128)))
+    return f'{plaster}:6,{roof}:6'
+
+
+def ico(m, c, r, mat, rnd, sub=2):
+    """displaced icosphere (displacement mapping): a lumpy leaf clump"""
+    t = (1 + 5 ** 0.5) / 2
+    V = [np.array(v, float) for v in ((-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1))]
+    V = [v / np.linalg.norm(v) for v in V]
+    F = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+    for _ in range(sub):
+        nf = []; cache = {}
+        def mid(a, b):
+            k = (min(a, b), max(a, b))
+            if k not in cache: v = V[a] + V[b]; V.append(v / np.linalg.norm(v)); cache[k] = len(V) - 1
+            return cache[k]
+        for a, b, cc in F:
+            ab, bc, ca = mid(a, b), mid(b, cc), mid(cc, a); nf += [(a, ab, ca), (b, bc, ab), (cc, ca, bc), (ab, bc, ca)]
+        F = nf
+    ph = rnd.uniform(0, 100)
+    disp = [1 + 0.28 * (math.sin(v[0] * 4.1 + ph) * math.sin(v[1] * 3.7 + ph * 0.7) * math.sin(v[2] * 4.6 + 1.3)) for v in V]
+    P = [tuple(c + v * r * d * np.array([1, 1, 0.8])) for v, d in zip(V, disp)]
+    q = m.newpart()
+    for a, b, cc in F:
+        uv = lambda i: (P[i][0] + P[i][2] * 0.7, P[i][1] + P[i][2] * 0.7)
+        m.tri(P[a], P[b], P[cc], mat, q, tuple(V[a]), tuple(V[b]), tuple(V[cc]), uv(a), uv(b), uv(cc))
+
+
+def cyl(m, a, b, ra, rb, mat, sides=7):
+    a, b = np.array(a, float), np.array(b, float); d = b - a; d /= np.linalg.norm(d)
+    e1 = np.cross(d, [0.3, 0.2, 1.0]); e1 /= np.linalg.norm(e1); e2 = np.cross(d, e1)
+    q = m.newpart()
+    for k in range(sides):
+        a0, a1 = 2 * math.pi * k / sides, 2 * math.pi * (k + 1) / sides
+        n0 = e1 * math.cos(a0) + e2 * math.sin(a0); n1 = e1 * math.cos(a1) + e2 * math.sin(a1)
+        A, B, C, D = a + n0 * ra, a + n1 * ra, b + n1 * rb, b + n0 * rb
+        m.tri(tuple(A), tuple(B), tuple(C), mat, q, tuple(n0), tuple(n1), tuple(n1), (k, a[2]), (k + 1, a[2]), (k + 1, b[2]))
+        m.tri(tuple(A), tuple(C), tuple(D), mat, q, tuple(n0), tuple(n1), tuple(n0), (k, a[2]), (k + 1, b[2]), (k, b[2]))
+
+
+def ftree(seed=1):
+    """fractal tree: recursive branching trunk, leaf clumps at the branch tips"""
+    m = Mesh(); rnd = np.random.default_rng(seed)
+    def branch(p, d, L, r, depth):
+        q = p + d * L
+        cyl(m, p, q, r, r * 0.68, 16)
+        if depth == 3:  # root flare
+            for a in range(4):
+                an = a * math.pi / 2 + 0.4; cyl(m, p + np.array([0, 0, 0.9]), p + np.array([1.3 * math.cos(an), 1.3 * math.sin(an), 0]), r * 0.5, r * 0.25, 16, 5)
+        if depth == 0 or L < 1.4:
+            ico(m, q, rnd.uniform(2.2, 2.9), 15, rnd); return
+        n = 3 if depth > 1 else int(rnd.integers(2, 4))
+        for i in range(n):
+            ang = 2 * math.pi * i / n + rnd.uniform(-0.5, 0.5)
+            tilt = rnd.uniform(0.6, 1.0)
+            nd = d * math.cos(tilt) + np.array([math.cos(ang), math.sin(ang), 0]) * math.sin(tilt)
+            nd[2] = abs(nd[2]) * 0.9 + 0.15; nd /= np.linalg.norm(nd)
+            branch(q, nd, L * rnd.uniform(0.62, 0.78), r * 0.68, depth - 1)
+    branch(np.zeros(3), np.array([0.05, 0, 1.0]) / 1.0012, 3.6, 0.95, 3)
+    for k in range(5):   # a few extra clumps to close the crown
+        a = rnd.uniform(0, 2 * math.pi); ico(m, np.array([2.6 * math.cos(a), 2.6 * math.sin(a), 7.8 + rnd.uniform(-1, 1)]), rnd.uniform(2.4, 3.0), 15, rnd)
+    return m
+
+
 def palette():
     t = Image.open(os.path.join(ROOT, 'docs/style/target_style.png')).convert('RGB')
     q = t.quantize(colors=96, method=Image.Quantize.MEDIANCUT)
@@ -247,6 +325,17 @@ def to_sprite(prefix, out, quant=True):
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
         edge |= solid & ~np.roll(np.roll(solid, dy, 0), dx, 1)
     out_rgb[rim & ~edge] = np.minimum(255, out_rgb[rim & ~edge] * 1.18 + 8)
+    if os.environ.get('WEAR'):  # edge wear: chipped, sun-bleached pixels along corners and edges
+        near = np.zeros_like(solid)
+        for dy in (-2, -1, 0, 1, 2):
+            for dx in (-2, -1, 0, 1, 2):
+                near |= np.roll(np.roll(dark | edge, dy, 0), dx, 1)
+        yy, xx = np.mgrid[0:H2, 0:W2]
+        hsh = ((xx * 73856093) ^ (yy * 19349663)) % 1000 / 1000.0
+        chip = near & solid & ~dark & ~edge & (hsh > 0.7)
+        out_rgb[chip] = np.minimum(255, out_rgb[chip] * 1.16 + 14)
+        nick = near & solid & ~dark & ~edge & (hsh < 0.08)
+        out_rgb[nick] *= 0.62
     out_rgb[edge] = out_rgb[edge] * 0.28 + np.array([38, 22, 18]) * 0.72
     lum = out_rgb.mean(-1, keepdims=True)
     out_rgb = np.clip(lum + (out_rgb - lum) * 1.18, 0, 255)  # a little more saturation
@@ -269,7 +358,8 @@ def to_sprite(prefix, out, quant=True):
 
 if __name__ == '__main__':
     kind, out = sys.argv[1], sys.argv[2]
-    m = {'house': house, 'palm': palm}[kind]()
+    m = {'house': house, 'palm': palm, 'ftree1': lambda: ftree(1), 'ftree2': lambda: ftree(5), 'ftree3': lambda: ftree(9)}[kind]()
+    if os.environ.get('TEXSAMPLE'): os.environ['R3D_TEX'] = house_textures()
     m.write('/tmp/r3d_' + kind + '.bin')
     subprocess.run([RASTER, '/tmp/r3d_' + kind + '.bin', str(6 * SS), '/tmp/r3d_' + kind], check=True)
     im = to_sprite('/tmp/r3d_' + kind, out, quant=os.environ.get('QUANT', 'own'))
