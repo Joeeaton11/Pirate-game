@@ -44,7 +44,32 @@ class Mesh:
                 f.write(struct.pack('2i', mat, part))
 
 
-PLASTER, TIMBER, TILE, GLASS, SHUTTER, DOOR, STONE, AWNING, TRUNK, FROND, SILL, NUT = range(12)
+PLASTER, TIMBER, TILE, GLASS, SHUTTER, DOOR, STONE, AWNING, TRUNK, FROND, SILL, NUT, CRATE, FLOWER, IRON = range(15)
+
+def barrel(m, cx, cy, r=0.9, h=1.9):
+    p = m.newpart(); n = 10
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        def P(a, z): bul = 1 + 0.12 * math.sin(math.pi * z / h); return (cx + r * bul * math.cos(a), cy + r * bul * math.sin(a), z)
+        for z0, z1 in ((0, h * 0.25), (h * 0.25, h * 0.75), (h * 0.75, h)):
+            mat = IRON if abs(z0 - h * 0.25) < 1e-6 and False else CRATE
+            A, B, C, D = P(a0, z0), P(a1, z0), P(a1, z1), P(a0, z1)
+            na, nb = (math.cos(a0), math.sin(a0), 0), (math.cos(a1), math.sin(a1), 0)
+            m.tri(A, B, C, CRATE, p, na, nb, nb, (k * 0.6, -z0 * 0.0 + k), (k * 0.6 + 0.6, k), (k * 0.6 + 0.6, k))
+            m.tri(A, C, D, CRATE, p, na, nb, na, (k * 0.6, k), (k * 0.6 + 0.6, k), (k * 0.6, k))
+    for z in (h * 0.22, h * 0.78):  # iron hoops
+        m.box(cx - r * 1.1, cx + r * 1.1, cy + r * 0.9, cy + r * 1.12, z - 0.1, z + 0.1, IRON)
+    top = m.newpart()
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        m.tri((cx, cy, h), (cx + r * math.cos(a0), cy + r * math.sin(a0), h), (cx + r * math.cos(a1), cy + r * math.sin(a1), h), CRATE, top, uva=(0, 0), uvb=(0, 0.3), uvc=(0, 0.3))
+
+
+def crate(m, x0, y0, s, z0=0.0):
+    m.box(x0, x0 + s, y0 - s, y0, z0, z0 + s * 0.9, CRATE)
+    m.box(x0, x0 + s, y0, y0 + 0.08, z0, z0 + 0.25, TIMBER); m.box(x0, x0 + s, y0, y0 + 0.08, z0 + s * 0.9 - 0.25, z0 + s * 0.9, TIMBER)
+    m.box(x0, x0 + 0.22, y0, y0 + 0.08, z0, z0 + s * 0.9, TIMBER); m.box(x0 + s - 0.22, x0 + s, y0, y0 + 0.08, z0, z0 + s * 0.9, TIMBER)
+
 
 
 def window(m, cx, z0, w, h, y, shutters=True):
@@ -122,6 +147,13 @@ def house():
            [(-7.4, 0), (-0.2, 0), (-0.2, 1), (-7.4, 1)])
     m.quad((-7.4, 3.0, 5.9), (-0.2, 3.0, 5.9), (-0.2, 3.05, 5.3), (-7.4, 3.05, 5.3), AWNING,
            [(-7.4, 0.6), (-0.2, 0.6), (-0.2, 0.9), (-7.4, 0.9)])
+    # flower boxes under the upper windows, crates and a barrel by the door
+    for cx in (-4.0, 4.0):
+        m.box(cx - 1.6, cx + 1.6, J + 0.1, J + 0.9, 9.2, 9.75, CRATE)
+        m.box(cx - 1.5, cx + 1.5, J + 0.15, J + 0.85, 9.75, 10.7, FLOWER, top=FLOWER)
+    crate(m, 5.6, 2.4, 2.2); crate(m, 5.9, 2.1, 1.6, 1.98)
+    barrel(m, -7.4, 1.6, 1.1, 2.3)
+    crate(m, -0.2, 3.0, 1.8)
     return m
 
 
@@ -157,19 +189,18 @@ def palm():
             A, B, C = verts[i], verts[j], verts[kk]
             m.tri(tuple(A), tuple(B), tuple(C), NUT, q, tuple((A - c) / r), tuple((B - c) / r), tuple((C - c) / r))
     # fronds: drooping V-folded strips
-    nf = 13
-    for f in range(nf):
-        a = 2 * math.pi * f / nf + rnd.uniform(-0.15, 0.15)
-        L = rnd.uniform(6.5, 8.0); rise = rnd.uniform(0.6, 1.4); halfw = 1.6
+    fronds = [(2 * math.pi * f / 9 + 0.2, rnd.uniform(7.0, 8.2), rnd.uniform(0.4, 0.9), 3.6) for f in range(9)]
+    fronds += [(2 * math.pi * f / 7 + 0.55, rnd.uniform(5.0, 6.0), rnd.uniform(1.6, 2.3), 1.8) for f in range(7)]
+    for a, L, rise, sag in fronds:
+        a += rnd.uniform(-0.12, 0.12); halfw = 1.55
         d = np.array([math.cos(a), math.sin(a), 0.0]); side = np.array([-math.sin(a), math.cos(a), 0.0])
         q = m.newpart()
         n = 12; rows = []
         for i in range(n + 1):
-            s = i / n
-            c = top + d * (L * s) + np.array([0, 0, rise * 4 * s * (1 - s) * 1.2 - 3.2 * s * s])
-            w = halfw
-            fold = 0.35 * math.sin(math.pi * min(1, s * 1.2))
-            rows.append((c + side * w - np.array([0, 0, fold]), c, c - side * w - np.array([0, 0, fold])))
+            s_ = i / n
+            c = top + d * (L * s_) + np.array([0, 0, rise * 4 * s_ * (1 - s_) * 1.2 - sag * s_ * s_])
+            fold = 0.4 * math.sin(math.pi * min(1, s_ * 1.2))
+            rows.append((c + side * halfw - np.array([0, 0, fold]), c, c - side * halfw - np.array([0, 0, fold])))
         for i in range(n):
             s0, s1 = i / n, (i + 1) / n
             for j, (u0, u1) in enumerate(((-1, 0), (0, 1))):
@@ -205,12 +236,20 @@ def to_sprite(prefix, out, quant=True):
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
         nid = np.roll(np.roll(idc, dy, 0), dx, 1); nz = np.roll(np.roll(zc, dy, 0), dx, 1); ns = np.roll(np.roll(solid, dy, 0), dx, 1)
         dark |= solid & ns & (nid != idc) & (nz > zc + 0.35)
-    out_rgb[dark] *= 0.55
+    out_rgb[dark] *= 0.42
+    # lit rim: pixels whose upper or left neighbour is farther / empty catch the sun
+    rim = np.zeros((H2, W2), bool)
+    for dy, dx in ((1, 0), (0, 1)):
+        nid = np.roll(np.roll(idc, dy, 0), dx, 1); nz = np.roll(np.roll(zc, dy, 0), dx, 1); ns = np.roll(np.roll(solid, dy, 0), dx, 1)
+        rim |= solid & ~dark & ((nid != idc) & ((nz < zc - 0.35) | ~ns))
     # silhouette outline: solid pixels touching empty ones
     edge = np.zeros_like(solid)
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
         edge |= solid & ~np.roll(np.roll(solid, dy, 0), dx, 1)
-    out_rgb[edge] = out_rgb[edge] * 0.35 + np.array([20, 12, 10]) * 0.65 * 0 + 0
+    out_rgb[rim & ~edge] = np.minimum(255, out_rgb[rim & ~edge] * 1.18 + 8)
+    out_rgb[edge] = out_rgb[edge] * 0.28 + np.array([38, 22, 18]) * 0.72
+    lum = out_rgb.mean(-1, keepdims=True)
+    out_rgb = np.clip(lum + (out_rgb - lum) * 1.18, 0, 255)  # a little more saturation
     if quant == 'own':
         tmp = Image.fromarray(np.clip(out_rgb, 0, 255).astype(np.uint8)).quantize(colors=48, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
         out_rgb = np.array(tmp.convert('RGB'), np.float32)

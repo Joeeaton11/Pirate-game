@@ -28,19 +28,22 @@ static float fbm(float x, float y) { return 0.55f * vnoise(x, y) + 0.3f * vnoise
 static int shade_mat(int m, float u, float v, float *c) {
   float n = fbm(u * 0.9f, v * 0.9f);
   switch (m) {
-  case 0: { // lime plaster, warm cream; weathering patches
-    float st = fbm(u * 0.4f + 7, v * 0.25f); st = st > 0.58f ? (st - 0.58f) * 0.9f : 0;
-    float g = fbm(u * 2.f, v * 2.f) * 0.05f;
-    c[0] = 0.97f - st - g; c[1] = 0.91f - st * 1.05f - g; c[2] = 0.78f - st * 1.25f - g; break; }
+  case 0: { // lime plaster, warm cream; patchy weathering, vertical rain streaks, damp near the ground
+    float st = fbm(u * 0.45f + 7, v * 0.3f); st = st > 0.56f ? (st - 0.56f) * 1.0f : 0;
+    float streak = fbm(u * 2.2f, v * 0.18f + 11); streak = streak > 0.62f ? (streak - 0.62f) * 0.9f : 0;
+    float damp = fmaxf(0, (v + 3.2f) * 0.12f); // v = -z: last few units above the ground
+    float g = fbm(u * 2.5f, v * 2.5f) * 0.06f;
+    float d = st + streak + g;
+    c[0] = 1.02f - d - damp * 0.5f; c[1] = 0.95f - d * 1.1f - damp * 0.35f; c[2] = 0.78f - d * 1.35f - damp * 0.45f; break; }
   case 1: c[0] = 0.36f + 0.05f * n; c[1] = 0.22f + 0.03f * n; c[2] = 0.13f; break; // timber beams
   case 2: { // barrel clay tiles: channels run down the slope (v), side by side in u; overlap steps along v
     float cu = u / 1.0f, ch = floorf(cu), s = fr(cu);
     float row = floorf(v / 1.3f + 0.5f * fmodf(ch, 2.f)), t = fr(v / 1.3f + 0.5f * fmodf(ch, 2.f));
-    float k = h2((int)ch, (int)row) * 0.12f;
+    float k = h2((int)ch, (int)row) * 0.22f - 0.05f;
     float bulge = 0.62f + 0.55f * sinf(3.14159f * s);         // round tile: lit crown, dark gutters
     float lip = t > 0.82f ? 0.6f : (t < 0.12f ? 1.15f : 1.f); // shadow under each overlap
-    c[0] = (0.8f - k) * bulge * lip; c[1] = (0.4f - k * 0.5f) * bulge * lip; c[2] = (0.25f - k * 0.3f) * bulge * lip;
-    if (fbm(u * 0.5f + 3, v * 0.5f) > 0.7f) { c[0] = c[0] * 0.75f + 0.08f; c[1] = c[1] * 0.75f + 0.14f; c[2] *= 0.75f; } // lichen
+    c[0] = (0.74f - k) * bulge * lip; c[1] = (0.33f - k * 0.5f) * bulge * lip; c[2] = (0.22f - k * 0.3f) * bulge * lip;
+    float mo = fbm(u * 0.5f + 3, v * 0.5f); if (mo > 0.6f) { float a = fminf(1, (mo - 0.6f) * 5); c[0] = c[0] * (1 - 0.35f * a) + 0.05f * a; c[1] = c[1] * (1 - 0.35f * a) + 0.12f * a; c[2] *= 1 - 0.4f * a; } // moss
     break; }
   case 3: { // window glass: dark teal with a pale glint in the top-left of each pane
     c[0] = 0.13f; c[1] = 0.2f; c[2] = 0.26f;
@@ -71,11 +74,14 @@ static int shade_mat(int m, float u, float v, float *c) {
     float lf = fr(v * 11.f - au * 1.4f);
     if (au > 0.18f && lf > 0.78f) return 0;
     float g = 0.8f + 0.35f * (1.f - au) * (lf < 0.4f ? 1.f : 0.6f);
-    c[0] = (0.36f + 0.18f * v) * g; c[1] = (0.66f + 0.06f * (1 - v)) * g; c[2] = (0.14f + 0.05f * v) * g;
-    if (au < 0.1f) { c[0] = 0.7f; c[1] = 0.62f; c[2] = 0.3f; }
+    c[0] = (0.16f + 0.2f * v * v) * g; c[1] = (0.46f + 0.12f * (1 - au)) * g; c[2] = (0.1f + 0.04f * v) * g;
+    if (au < 0.1f) { c[0] = 0.5f; c[1] = 0.55f; c[2] = 0.22f; }
     break; }
   case 10: c[0] = 0.5f; c[1] = 0.46f; c[2] = 0.42f; break; // chimney / sill stone
   case 11: c[0] = 0.62f; c[1] = 0.45f; c[2] = 0.18f; break; // coconuts
+  case 12: { float s = fr(v / 0.5f); float k = s < 0.14f ? 0.62f : 1.f; c[0] = (0.6f + 0.06f * n) * k; c[1] = (0.43f + 0.04f * n) * k; c[2] = 0.26f * k; break; }
+  case 13: { float h = h2((int)floorf(u * 3), (int)floorf(v * 3)); if (h > 0.55f) { if (h > 0.8f) { c[0] = 0.92f; c[1] = 0.3f; c[2] = 0.35f; } else { c[0] = 0.98f; c[1] = 0.85f; c[2] = 0.3f; } } else { c[0] = 0.2f; c[1] = 0.45f; c[2] = 0.15f; } break; }
+  case 14: c[0] = 0.25f; c[1] = 0.33f; c[2] = 0.36f; break; // iron
   default: c[0] = c[1] = c[2] = 1; }
   return 1;
 }
