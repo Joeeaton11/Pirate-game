@@ -21,7 +21,9 @@ def table(ts, name):
     files = {}
     for m in re.finditer(r"^  (\w+): \{ src: require\('\.\./\.\./([^']+)'\)([^\n]*)", src, re.M):
         c = re.search(r"code: require\('\.\./\.\./([^']+)'\)", m.group(3))
-        files[m.group(1)] = c.group(1) if (CODE and c) else m.group(2)
+        f = c.group(1) if (CODE and c) else m.group(2)
+        if os.environ.get('PBR') == '1' and os.path.exists('/tmp/pbr/' + f): f = '/tmp/pbr/' + f  # lit preview copies
+        files[m.group(1)] = f
     slots = [(a, float(x), float(y), float(w)) for a, x, y, w in
              re.findall(r"\['(\w+)', ([-\d.]+), ([-\d.]+), ([-\d.]+)\]", src.split(name)[1])]
     return files, slots
