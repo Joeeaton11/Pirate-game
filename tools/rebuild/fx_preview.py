@@ -28,6 +28,59 @@ for y, a, x, w, f, n in R.items():
     px, py = round((x - x0) * S - sw / 2), round((y - y0) * S - sh)
     if px > W or py > H or px + sw < 0 or py + sh < 0: continue
     sprites.append((px, py, np.array(im.resize((sw, sh), Image.NEAREST))))
+STYLE = os.environ.get('STYLE') == '1'
+if STYLE:  # dense set dressing: clutter clusters beside each building's front corners
+    import re, random
+    rnd = random.Random(3)
+    files, slots = R.table('tortugaArtSlots.generated.ts', 'ART_SLOTS')
+    ofiles, _ = R.table('artObjects.generated.ts', 'OBJ_SLOTS')
+    kit = [k for k in ('barrels_0', 'barrels_1', 'crates_0', 'crates_1', 'sacks_0', 'flowerpot_0', 'flowerpot_1', 'flowerpot_2', 'potted_palm_0') if k in ofiles]
+    extra = []
+    for a, x, y, w in slots:
+        if not (x0 - 20 < x < x1 + 20 and y0 - 5 < y < y1 + 30): continue
+        for side in (-1, 1):
+            for k in range(rnd.randint(1, 3)):
+                extra.append((y + rnd.uniform(0.5, 2.5), x + side * (w / 2 - rnd.uniform(0.5, 3.5)), rnd.choice(kit)))
+    for y, x, k in extra:
+        f = os.path.join(R.ROOT, ofiles[k]); f = '/tmp/pbr/' + ofiles[k] if os.path.exists('/tmp/pbr/' + ofiles[k]) else f
+        if f not in cache: cache[f] = Image.open(f).convert('RGBA')
+        im = cache[f]; sw = max(1, round(4.2 * S)); sh = max(1, round(sw * im.size[1] / im.size[0]))
+        px, py = round((x - x0) * S - sw / 2), round((y - y0) * S - sh)
+        sprites.append((px, py, np.array(im.resize((sw, sh), Image.NEAREST)), py + sh))
+    sprites = [t if len(t) == 4 else (t[0], t[1], t[2], t[1] + t[2].shape[0]) for t in sprites]
+    sprites.sort(key=lambda t: t[3]); sprites = [t[:3] for t in sprites]
+    # selective outlining: a dark, colour-tinted 1-art-pixel outline round every sprite (selout)
+    out_sprites = []
+    for px, py, a in sprites:
+        al = (a[..., 3] > 0).astype(np.uint8); k = np.ones((3, 3), np.uint8)
+        ring = cv2.dilate(al, k, iterations=1) - al
+        b = np.zeros((a.shape[0], a.shape[1], 4), np.uint8); b[..., 3] = ring * 255
+        col = cv2.GaussianBlur(a[..., :3].astype(np.float32), (0, 0), 3) * 0.5
+        b[..., :3] = np.clip(col, 0, 255).astype(np.uint8)
+        a2 = np.where(al[..., None] > 0, a, b); out_sprites.append((px, py, a2))
+    sprites = out_sprites
+    # cluster texturing on the ground: individual cobbles on grey paths, tufts and flower specks on grass
+    hsvg = cv2.cvtColor(ground.astype(np.uint8), cv2.COLOR_RGB2HSV).astype(np.int32)
+    cob = (hsvg[..., 1] < 45) & (hsvg[..., 2] > 90) & (water == 0)
+    grass = (hsvg[..., 0] > 35) & (hsvg[..., 0] < 85) & (hsvg[..., 1] > 60) & (water == 0)
+    yy0, xx0 = np.mgrid[0:H, 0:W]
+    c = 9; rng0 = np.random.default_rng(11)
+    jit = rng0.random((H // c + 3, W // c + 3, 2)) * c
+    cy0, cx0 = yy0 // c, xx0 // c
+    best = np.full((H, W), 1e9, np.float32); second = best.copy(); cid = np.zeros((H, W), np.int64)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            jy, jx = np.clip(cy0 + dy, 0, jit.shape[0] - 1), np.clip(cx0 + dx, 0, jit.shape[1] - 1)
+            p = (np.stack([jx, jy], -1) * c + jit[jy, jx]); d = np.hypot(xx0 - p[..., 0], yy0 - p[..., 1])
+            second = np.where(d < best, best, np.minimum(second, d)); upd = d < best
+            cid = np.where(upd, jy * 10000 + jx, cid); best = np.minimum(best, d)
+    mortar = (second - best) < 1.6
+    tone = ((cid * 2654435761) % 7 - 3) * 5.0
+    ground = np.where(cob[..., None], np.where(mortar[..., None], ground * 0.62, ground + tone[..., None]), ground)
+    tuft = (rng0.random((H, W)) < 0.012) & grass; flower = (rng0.random((H, W)) < 0.0035) & grass
+    ground[tuft] = ground[tuft] * 0.7
+    fl_cols = np.array([[236, 90, 90], [250, 220, 90], [240, 240, 240], [200, 120, 220]], np.float32)
+    ground[flower] = fl_cols[rng0.integers(0, 4, flower.sum())]
 shadow = np.zeros((H, W), np.float32); ao = np.zeros((H, W), np.float32); refl = np.zeros((H, W, 4), np.float32)
 for px, py, a in sprites:
     al = a[..., 3].astype(np.float32) / 255; sh_, sw_ = al.shape
@@ -88,6 +141,10 @@ aces = x * 0.65 + aces * 0.35                                     # a light film
 lum = aces.mean(2, keepdims=True)
 sat = 1.06; aces = lum + (aces - lum) * sat           # keep the bright island colours after the curve
 graded = aces + (1 - lum) * np.array([-0.02, 0.01, 0.03]) + lum * np.array([0.03, 0.01, -0.02])
+if STYLE:  # hue-shifted shading: shadows lean blue-purple, highlights lean warm gold
+    l2 = graded.mean(2, keepdims=True)
+    graded = graded + np.clip(0.45 - l2, 0, None) * np.array([0.02, -0.04, 0.12]) + np.clip(l2 - 0.55, 0, None) * np.array([0.10, 0.05, -0.08])
+    graded = l2 + (graded - l2) * 1.12
 res = np.round(np.clip(graded, 0, 1) * 255 / 6) * 6
 Image.fromarray(res.astype(np.uint8)).save(out, quality=90)
 print('saved', out, W, H, 'sprites', len(sprites))
