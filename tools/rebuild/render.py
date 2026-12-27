@@ -9,7 +9,7 @@ OUT = '/tmp/rb'; os.makedirs(OUT, exist_ok=True)
 
 CODE = os.environ.get('CODE') == '1'  # code look: code-drawn ground (git 02fe11b tiles, extracted to /tmp/codetiles) and code sprites
 def ground():
-    D = os.environ.get('CODETILES', '/tmp/codetiles') + '/' if CODE else os.path.join(ROOT, 'assets/sprites/tortuga_town/plan_tiles/')
+    D = os.environ.get('CODETILES', '/tmp/codetiles') + '/' if CODE else os.path.join(ROOT, 'assets/sprites/tortuga_town/plan_tiles/' + ('fx/' if os.environ.get('FX', '1') == '1' else ''))
     im = Image.new('RGBA', (1860 * 4, 1680 * 4))
     for r in range(4):
         for c in range(4):
