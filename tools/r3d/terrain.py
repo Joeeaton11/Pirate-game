@@ -92,13 +92,13 @@ def base_height(x, y):
     t = (WY - y) / WY * 2.6 + 0.55 * (fbm(x * 0.045, y * 0.045, 3) - 0.5) + 0.12 * (fbm(x * 0.2, y * 0.2, 9) - 0.5)
     lvl = np.floor(t); fr = t - lvl
     step = np.clip((fr - 0.95) / 0.05, 0, 1); step = step * step * (3 - 2 * step)
-    h = 6.5 * (lvl + step) + 0.5 * fbm(x * 0.08, y * 0.08, 5)
+    h = 8.5 * (lvl + step) + 0.5 * fbm(x * 0.08, y * 0.08, 5)
     h -= 0.9 * np.clip(ridged(x * 0.05, y * 0.05, 11) - 0.82, 0, 1) * 6  # erosion gullies
     return h
 
 
 EROS = {}
-PLOTS = [(28.0, 30.0, 10, 15, 'house_3d_textured', 17.67), (104.0, 70.0, 8, 13, 'house_c', 14.83), (14.0, 52.0, 12, 12, 'house_b', 22.83)]
+PLOTS = [(28.0, 30.0, 10, 15, 'house_3d_textured', 17.67), (104.0, 70.0, 8, 13, 'house_c', 14.83), (106.0, 21.5, 12, 12, 'house_b', 22.83)]
 
 
 def erosion_grid():
@@ -144,7 +144,7 @@ def build_height(x, y):
         if not pools or seg[i] - pools[-1] > 6: pools.append(seg[i] + 5.5)
     POOLS[:] = [(p, *np.interp(p, seg, cs[:, 0:1].ravel()).reshape(1), *np.interp(p, seg, cs[:, 1])) for p in pools] if False else [(p, float(np.interp(p, seg, cs[:, 0])), float(np.interp(p, seg, cs[:, 1]))) for p in pools]
     bed = np.interp(ra, seg, rs)
-    w = 3.2 + 1.2 * (y / WY)
+    w = 3.2 + 1.2 * (y / WY) + 1.6 * (fbm(ra * 0.06, 0.5, 201) - 0.5) * 2   # the river widens and narrows
     for p, _, _ in POOLS: w = w + 2.2 * np.exp(-((ra - p) / 3.0) ** 2)
     bank = np.clip((rd - w) / 3.5, 0, 1); bank = bank * bank * (3 - 2 * bank)
     h = np.where(rd < w + 3.5, bed + (h - bed) * bank, h)
@@ -220,8 +220,22 @@ def main(out):
     alb[bank] = dirt[bank] * np.array([1.05, 1.0, 0.9])
     wet = (Wa <= Ha) & (RDa < RWa + 0.55 + 0.25 * fbm(AX * 1.2, AY * 1.2, 151))
     alb[wet] = alb[wet] * np.array([0.62, 0.62, 0.68])
+    # yards: packed earth in front of each house, and a worn dirt track from each gate to the main path
+    cpts = np.array(PATH)
+    YARDS = []
+    for cx, cy, hw, dp, _, _ in PLOTS:
+        yard_soft = np.clip(1 - np.maximum(np.abs(AX - cx) - (hw - 1.5), 0) / 2.0, 0, 1) * np.clip(1 - np.maximum(np.maximum(AY - (cy + 6.5), cy - 1 - AY), 0) / 2.0, 0, 1)
+        yard_soft *= 0.55 + 0.45 * fbm(AX * 0.4, AY * 0.4, 191)
+        ym = dith(np.clip(yard_soft, 0, 1)) & (Wa <= Ha)
+        alb[ym] = dirt[ym] * 0.9 + alb[ym] * 0.1
+        j = int(np.argmin(np.hypot(cpts[:, 0] - cx, cpts[:, 1] - (cy + 7))))
+        tr = [(cx, cy + 1.0), (cx, cy + 7.0), ((cx + cpts[j][0]) / 2, (cy + 7 + cpts[j][1]) / 2 + 1.0), tuple(cpts[j])]
+        td, _ = polyline_dist(AX, AY, smooth_curve(tr, 40))
+        tm = dith(np.clip((1.1 + 0.35 * fbm(AX * 0.9, AY * 0.9, 192) - td) / 0.5, 0, 1)) & (Wa <= Ha)
+        alb[tm] = dirt[tm] * 0.82
+        YARDS.append((cx, cy, hw, dp))
     # path: sampled painted cobbles, edges worn away by an alpha mask (missing stones, dirt, grass creeping in)
-    cob = tex('cobble') * 1.05
+    cob = tex('cobble'); cm_ = cob.mean(-1, keepdims=True); cob = np.clip(cm_ + (cob - cm_) * 1.25 + (cob - cob.mean()) * 0.25, 0, 255) * 1.05   # crisper stones
     wear = 0.9 * fbm(AX * 0.7, AY * 0.7, 81) + 0.35 * fbm(AX * 2.5, AY * 2.5, 82)
     land = Wa <= Ha
     core = (PDa < 2.6 - wear * 0.9) & land
@@ -237,8 +251,11 @@ def main(out):
     alb[pud] = np.array([70, 105, 115]); alb[pud & (fbm(AX * 2, AY * 2, 172) > 0.62)] = np.array([150, 190, 195])
     tuft = (PDa > 1.6) & (PDa < 3.2) & (fbm(AX * 1.3, AY * 1.3, 84) > 0.68) & land
     alb[tuft] = grass[tuft]
-    pe = core & ~np.roll(core, 1, 0) | core & ~np.roll(core, -1, 0) | core & ~np.roll(core, 1, 1) | core & ~np.roll(core, -1, 1)
-    alb[pe] *= 0.62
+    # kerbs: a pale dressed-stone edge inside the path, a dark line just outside it
+    pe = core & (~np.roll(core, 1, 0) | ~np.roll(core, -1, 0) | ~np.roll(core, 1, 1) | ~np.roll(core, -1, 1))
+    outer = ~core & land & (np.roll(core, 1, 0) | np.roll(core, -1, 0) | np.roll(core, 1, 1) | np.roll(core, -1, 1))
+    alb[pe] = np.array([196, 188, 172]) * (0.92 + 0.16 * hs[pe])[..., None]
+    alb[outer] *= 0.5
     # water: depth absorption, caustics, flow streaks running downstream
     depth = np.clip(Wa - Ha, 0, 3)
     shallow, deep = np.array([70, 210, 205]), np.array([12, 96, 132])
@@ -412,7 +429,7 @@ def main(out):
     rgb *= np.clip(1 + cav * 0.45 * k_, 0.55, 1.35)[..., None]
     # lit lip along every cliff top: the first rock pixels under the grass catch the sun
     top1 = rock & (np.roll(ids, 1, 0) == 2); top2 = rock & np.roll(top1, 1, 0) & ~top1
-    rgb[top1] = np.array([206, 200, 188]); rgb[np.roll(top1, -1, 0) & (ids == 2)] *= 1.18; rgb[top2] = rgb[top2] * 0.6 + np.array([150, 145, 138]) * 0.4
+    rgb[top1] = np.array([222, 214, 198]); rgb[np.roll(top1, -1, 0) & (ids == 2)] *= 1.18; rgb[top2] = rgb[top2] * 0.4 + np.array([170, 164, 154]) * 0.6
     fr_len = (1 + 3 * fbm(np.arange(W2)[None, :] * 0.35, np.zeros((1, W2)), 101)).astype(int)
     fringe = np.zeros_like(rock)
     for k in range(1, 5):
@@ -434,8 +451,27 @@ def main(out):
         return (hh.max() - hh.min() < 0.6) and bool((rd > rw + 3).all()) and (pd.min() > pw + 2.5)
     sprites = []
     house = Image.open('/tmp/house_tex.png')
-    for cx, cy, hw, dp, nm, wu in PLOTS:
+    def prop(n): return Image.open(os.path.join(ROOT, 'assets/r3d_test', 'prop_' + n + '.png'))
+    PR = {k: prop(k) for k in ('fence_h', 'fence_v', 'well', 'woodpile', 'cart', 'washing', 'lamp', 'vegbed')}
+    PW = {'fence_h': 6.0, 'fence_v': 0.34, 'well': 3.67, 'woodpile': 4.17, 'cart': 6.83, 'washing': 6.33, 'lamp': 1.33, 'vegbed': 4.0}
+    def put(n, x, y, sort=None): sprites.append((y if sort is None else sort, PR[n], x, y, PW[n]))
+    for k, (cx, cy, hw, dp, nm, wu) in enumerate(PLOTS):
         sprites.append((cy, Image.open(os.path.join(ROOT, 'assets/r3d_test', nm + '.png')), cx, cy, wu))
+        fy = cy + 7.0; L = hw + 1.0
+        # front fence in two runs either side of the gate, side fences down to the house
+        for a_, b_ in ((cx - L, cx - 1.6), (cx + 1.6, cx + L)):
+            n_ = max(1, int(math.ceil((b_ - a_) / 6.0))); w_ = (b_ - a_) / n_
+            for i_ in range(n_): sprites.append((fy, PR['fence_h'], a_ + (i_ + 0.5) * w_, fy, w_))
+        for sx in (cx - L, cx + L):
+            for y in np.arange(cy + 1.0, fy + 0.01, 6.0): put('fence_v', sx, y + 6.0 if y + 6.0 <= fy else fy)
+        put('lamp', cx + 2.0, fy + 0.6)
+        r_ = np.random.default_rng(40 + k)
+        side = 1 if r_.random() < 0.5 else -1
+        put('vegbed', cx + side * (hw - 3.0), cy + 3.5); put('vegbed', cx + side * (hw - 3.0), cy + 6.0)
+        if k == 0: put('washing', cx - side * (hw - 4.2), cy + 4.0)
+        elif k == 1: put('well', cx - side * (hw - 2.5), cy + 5.0)
+        else: put('cart', cx - side * (hw - 4.0), cy + 5.5)
+        put('woodpile', cx + side * (hw + 2.6), cy - 1.0)
     placed = [(s_[2], s_[3] - 4) for s_ in sprites] + [(s_[2] + dx, s_[3] - 4) for s_ in sprites for dx in (-6, 6)]
     palm = Image.open(os.path.join(ROOT, 'assets/r3d_test/palm_3d.png'))
     objs = os.path.join(ROOT, 'src/blueprint/artObjects.generated.ts')
@@ -461,20 +497,44 @@ def main(out):
         _, _, rd, rw, _, _, _ = build_height(np.array([x]), np.array([y]))
         d = max(d, 0.6 * math.exp(-max(0.0, rd[0] - rw[0]) / 8.0))   # denser by the water
         return float(6.0 + 10.0 * (1 - d))
-    for px, py in poisson(tree_r, 3, 7, WX - 3, WY - 1, rng, rmin=6.0):
-        if not free(px, py, 5.0) or not flat_ok(px, py, 1.0, 1.4, 1.5): continue
-        _, _, rd, rw, _, _, _ = build_height(np.array([px]), np.array([py]))
-        moist = math.exp(-max(0.0, rd[0] - rw[0]) / 10.0)          # ecotope: palms love the wet ground by the river
-        roll = rng.random()
-        pool = palms if roll < 0.12 + 0.72 * moist else (fract if rng.random() < 0.55 else broad)
-        im, w = pool[int(rng.integers(len(pool)))]
-        sprites.append((py, im, px, py, w * rng.uniform(0.9, 1.08))); placed.append((px, py))
-    for px, py in poisson(lambda x, y: 3.4, 3, 7, WX - 3, WY - 1, rng, rmin=3.4):  # bushes and stumps
-        _, _, rd, rw, _, _, _ = build_height(np.array([px]), np.array([py]))
-        sunny = 1 - math.exp(-max(0.0, rd[0] - rw[0]) / 14.0)
-        if rng.random() > 0.25 + 0.5 * sunny or not free(px, py, 3.0) or not flat_ok(px, py, 0.8): continue
-        im, w = (fb[int(rng.integers(3))], rng.uniform(4.0, 5.5)) if rng.random() < 0.9 else (stump, 4)
-        sprites.append((py, im, px, py, w)); placed.append((px, py))
+    def pl(n): return Image.open(os.path.join(ROOT, 'assets/r3d_test', 'pl_' + n + '.png'))
+    PLW = {'shrub1': 4.17, 'shrub2': 2.83, 'shrub3': 5.83, 'flower_red': 3.5, 'flower_pink': 3.83, 'flower_white': 3.67, 'fern1': 4.33, 'fern2': 5.5, 'agave': 2.83}
+    PLI = {k: pl(k) for k in PLW}
+    def moist_at(x, y):
+        _, _, rd, rw, _, _, _ = build_height(np.array([x]), np.array([y])); return math.exp(-max(0.0, rd[0] - rw[0]) / 10.0)
+    # groves: Poisson-disk grove centres; each grove has a core of trees with graded sizes, a skirt of shrubs
+    # and ferns around it, and flowers on its sunny (upper-left) side. Meadows stay open between groves.
+    def grove_r(x, y):
+        d = np.clip((fbm(x * 0.04, y * 0.04, 121) - 0.35) / 0.3, 0, 1); return float(13.0 + 10.0 * (1 - d))
+    for gx, gy in poisson(grove_r, 4, 8, WX - 4, WY - 2, rng, rmin=13.0):
+        mo = moist_at(gx, gy)
+        ntree = int(rng.integers(1, 4)) + (1 if mo > 0.5 else 0)
+        core = []
+        for t_ in range(ntree):
+            for _ in range(12):
+                px, py = gx + rng.normal(0, 2.8), gy + rng.normal(0, 2.2)
+                if 3 < px < WX - 3 and 7 < py < WY - 1 and free(px, py, 4.5) and flat_ok(px, py, 1.0, 1.4, 1.5):
+                    pool = palms if rng.random() < 0.15 + 0.7 * mo else (fract if rng.random() < 0.55 else broad)
+                    im, w = pool[int(rng.integers(len(pool)))]
+                    w *= (1.08 if t_ == 0 else rng.uniform(0.78, 0.95))           # one big tree, smaller ones around it
+                    sprites.append((py, im, px, py, w)); placed.append((px, py)); core.append((px, py)); break
+        if not core: continue
+        cx_ = np.mean([c[0] for c in core]); cy_ = np.mean([c[1] for c in core])
+        nsk = int(rng.integers(5, 10))
+        for k in range(nsk):   # skirt: shrubs and ferns ringing the grove, biggest nearest the trees
+            ang = rng.uniform(0, 2 * math.pi); rad = rng.uniform(4.5, 8.0)
+            px, py = cx_ + rad * math.cos(ang), cy_ + rad * 0.8 * math.sin(ang)
+            if not (3 < px < WX - 3 and 7 < py < WY - 1) or not free(px, py, 2.4) or not flat_ok(px, py, 0.7): continue
+            sunny_side = math.cos(ang + 2.3) > 0.3                     # upper-left faces the sun
+            if sunny_side and rng.random() < 0.6: n = str(rng.choice(['flower_red', 'flower_pink', 'flower_white']))
+            elif mo > 0.45 or rng.random() < 0.35: n = str(rng.choice(['fern1', 'fern2', 'agave']))
+            else: n = str(rng.choice(['shrub1', 'shrub2', 'shrub3'])) if rad < 6.5 else 'shrub2'
+            sprites.append((py, PLI[n], px, py, PLW[n] * rng.uniform(0.9, 1.15))); placed.append((px, py))
+    # a few lone flowering bushes and agaves out in the meadows
+    for px, py in poisson(lambda x, y: 9.0, 4, 8, WX - 4, WY - 2, rng, rmin=9.0):
+        if rng.random() < 0.55 or not free(px, py, 4.0) or not flat_ok(px, py, 0.7): continue
+        n = str(rng.choice(['flower_red', 'flower_pink', 'flower_white', 'agave', 'shrub2']))
+        sprites.append((py, PLI[n], px, py, PLW[n])); placed.append((px, py))
     # boulders strung along the cliff tops
     ntop = 0
     for _ in range(4000):
@@ -485,6 +545,14 @@ def main(out):
         if h0 - h1 > 3.5 and abs(ground_h(px, py - 1.2) - h0) < 0.5 and rd[0] > rw[0] + 1.5 and pd[0] > pw + 1.5 and free(px, py, 2.5):
             im = bould[int(rng.integers(3))] if rng.random() < 0.7 else rock
             sprites.append((py, im, px, py, rng.uniform(2.2, 3.8))); placed.append((px, py)); ntop += 1
+    # rocks in the river shallows and along the banks (they break the water into foam)
+    nr = 0
+    for _ in range(3000):
+        if nr >= 14: break
+        px, py = rng.uniform(3, WX - 3), rng.uniform(6, WY - 2)
+        _, wa, rd, rw, pd, pw, _ = build_height(np.array([px]), np.array([py]))
+        if (rw[0] - 1.2 < rd[0] < rw[0] + 0.6 or (rd[0] < 1.0 and rng.random() < 0.3)) and pd[0] > pw + 3 and all(math.hypot(px - a, py - b) > 4 for a, b in placed):
+            sprites.append((py, bould[int(rng.integers(3))], px, py, rng.uniform(1.8, 3.2))); placed.append((px, py)); nr += 1
     # boulders at the feet of the cliffs
     nb = 0
     for _ in range(3000):
@@ -519,6 +587,15 @@ def main(out):
     sh = sh.filter(ImageFilter.GaussianBlur(3))
     darkk = Image.new('RGBA', base.size, (10, 32, 44, 255)); darkk.putalpha(sh)
     base.alpha_composite(darkk)
+    fall = ids == 4
+    fy_, fx_ = np.nonzero(fall)
+    if len(fy_):
+        bp = base.load()
+        for _ in range(len(fy_) // 3):
+            i = int(rng.integers(len(fy_))); x = fx_[i] + int(rng.normal(0, 4)); y = fy_[i] + int(abs(rng.normal(0, 6))) + 2
+            if 0 <= x < base.width and 0 <= y < base.height:
+                r_, g_, b_, a_ = bp[x, y]; k_ = rng.uniform(0.5, 0.9)
+                bp[x, y] = (int(r_ + (240 - r_) * k_), int(g_ + (250 - g_) * k_), int(b_ + (250 - b_) * k_), 255)
     from PIL import ImageEnhance
     def vary(im):   # per-instance variation: shift hue, saturation and brightness a little
         if im.width < 20 or getattr(im, 'is_house', False): return im

@@ -224,6 +224,84 @@ def kit_house(seed, width=20.0, depth=10.0, floors=2, roof='side', shutter=4, do
     return m
 
 
+
+def disc(m, c, r, axis, mat, n=12, part=None):
+    """flat disc facing +axis ('y' or 'x'), uv = local coords / r"""
+    c = np.array(c, float); q = part or m.newpart()
+    e1, e2 = (np.array([1.0, 0, 0]), np.array([0, 0, 1.0])) if axis == 'y' else (np.array([0, 1.0, 0]), np.array([0, 0, 1.0]))
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        A = c + r * (e1 * math.cos(a0) + e2 * math.sin(a0)); B = c + r * (e1 * math.cos(a1) + e2 * math.sin(a1))
+        m.tri(tuple(c), tuple(A), tuple(B), mat, q, uva=(0, 0), uvb=(math.cos(a0), math.sin(a0)), uvc=(math.cos(a1), math.sin(a1)))
+
+
+def fence(length, along='x'):
+    m = Mesh(); n = max(2, int(length / 0.55))
+    for i in range(n):
+        t = -length / 2 + (i + 0.5) * length / n
+        if along == 'x': m.box(t - 0.18, t + 0.18, -0.1, 0.1, 0, 1.7 + 0.15 * (i % 2), 12, front=12)
+        else: m.box(-0.1, 0.1, t - 0.18, t + 0.18, 0, 1.7 + 0.15 * (i % 2), 12)
+    for z in (0.5, 1.25):
+        if along == 'x': m.box(-length / 2, length / 2, 0.1, 0.22, z, z + 0.22, TIMBER)
+        else: m.box(0.1, 0.22, -length / 2, length / 2, z, z + 0.22, TIMBER)
+    return m
+
+
+def well():
+    m = Mesh(); rnd = np.random.default_rng(3)
+    cyl(m, (0, 0, 0), (0, 0, 1.6), 1.4, 1.4, STONE, 12)
+    disc(m, (0, 0, 1.61), 1.1, 'z', 14) if False else m.box(-1.0, 1.0, -1.0, 1.0, 1.4, 1.62, GLASS)
+    for x in (-1.3, 1.1): m.box(x, x + 0.2, -0.1, 0.1, 1.5, 4.0, TIMBER)
+    m.box(-1.4, 1.4, -0.05, 0.05, 3.4, 3.6, TIMBER)
+    for sgn in (-1, 1):
+        m.quad((-1.8, 0, 4.6), (1.8, 0, 4.6), (1.8, sgn * 1.4, 3.7), (-1.8, sgn * 1.4, 3.7), TILE, [(0, 0), (3.6, 0), (3.6, 1.7), (0, 1.7)])
+    m.box(-0.3, 0.3, -0.3, 0.3, 2.2, 2.8, CRATE)
+    return m
+
+
+def woodpile():
+    m = Mesh()
+    for row, (n, z) in enumerate(((5, 0.45), (4, 1.25), (3, 2.05))):
+        for i in range(n):
+            x = (i - (n - 1) / 2) * 0.85
+            cyl(m, (x, -1.6, z), (x, 0.0, z), 0.42, 0.42, CRATE, 8)
+            disc(m, (x, 0.01, z), 0.42, 'y', 23, 8)
+    return m
+
+
+def cart():
+    m = Mesh()
+    m.box(-2.2, 2.2, -1.2, 1.2, 1.2, 1.9, CRATE)
+    m.box(-2.2, 2.2, 1.2, 1.35, 1.9, 2.5, CRATE); m.box(-2.2, 2.2, -1.35, -1.2, 1.9, 2.5, CRATE)
+    disc(m, (-0.6, 1.45, 1.0), 1.0, 'y', 23, 10)
+    m.box(2.2, 4.6, -0.12, 0.12, 1.3, 1.5, TIMBER)
+    for i, (x, z) in enumerate(((-1.2, 2.4), (0.0, 2.5), (1.1, 2.3))): crate(m, x - 0.55, 0.5, 1.1, 1.9) if i != 1 else barrel(m, x, 0.0, 0.6, 1.2)
+    return m
+
+
+def washing():
+    m = Mesh()
+    for x in (-3.0, 3.0): m.box(x - 0.12, x + 0.12, -0.12, 0.12, 0, 3.6, TIMBER)
+    m.box(-3.0, 3.0, -0.03, 0.03, 3.3, 3.38, TIMBER)
+    for x0, x1, mat in ((-2.6, -1.3, PLASTER), (-1.1, 0.2, 20), (0.4, 1.4, AWNING), (1.6, 2.6, PLASTER)):
+        m.quad((x0, 0.05, 3.3), (x1, 0.05, 3.3), (x1, 0.08, 1.9), (x0, 0.08, 1.9), mat, [(x0, 0), (x1, 0), (x1, 1), (x0, 1)])
+    return m
+
+
+def lamp():
+    m = Mesh()
+    m.box(-0.13, 0.13, -0.13, 0.13, 0, 4.2, TIMBER)
+    m.box(-0.13, 0.9, -0.08, 0.08, 4.0, 4.15, TIMBER)
+    m.box(0.45, 1.05, -0.3, 0.3, 3.0, 3.8, 25); m.box(0.4, 1.1, -0.35, 0.35, 3.8, 3.98, TIMBER)
+    return m
+
+
+def vegbed(w=4.0, d=2.4):
+    m = Mesh()
+    m.box(-w / 2, w / 2, -d, 0, 0, 0.55, CRATE, top=26)
+    return m
+
+
 def palm():
     m = Mesh()
     rnd = np.random.default_rng(4)
@@ -364,6 +442,8 @@ def lsystem_tree(seed=1, iters=3):
     cen = np.mean(tips, axis=0) if tips else np.array([0, 0, 8.0])
     for k in range(6):   # fill the crown around the centre of the branch tips
         a = rnd.uniform(0, 2 * math.pi); ico(m, cen + np.array([2.0 * math.cos(a), 2.0 * math.sin(a), rnd.uniform(-0.6, 1.2)]), rnd.uniform(2.0, 2.6), 15, rnd)
+    for k in range(3):   # dome: no flat tops
+        a = rnd.uniform(0, 2 * math.pi); ico(m, cen + np.array([0.9 * math.cos(a), 0.9 * math.sin(a), 2.2 + rnd.uniform(0, 0.8)]), rnd.uniform(1.9, 2.4), 15, rnd)
     return m
 
 
@@ -401,12 +481,31 @@ def boulder(seed=1):
     return m
 
 
-def fbush(seed=1):
-    """flowering shrub: a low mound of leaf clumps with flowers"""
+def fbush(seed=1, mat=18, n=7, spread=1.3, height=0.9, size=(0.9, 1.3)):
+    """shrub: a mound of leaf clumps; mat 15 plain, 18 mixed flowers, 27/28/29 red/pink/white flowers"""
     m = Mesh(); rnd = np.random.default_rng(seed)
-    for k in range(7):
-        a = rnd.uniform(0, 2 * math.pi); d = rnd.uniform(0, 1.3)
-        ico(m, np.array([d * math.cos(a), d * math.sin(a), 1.0 + rnd.uniform(0, 0.9)]), rnd.uniform(0.9, 1.3), 18, rnd, sub=2)
+    for k in range(n):
+        a = rnd.uniform(0, 2 * math.pi); d = rnd.uniform(0, spread)
+        ico(m, np.array([d * math.cos(a), d * math.sin(a), 1.0 + rnd.uniform(0, height)]), rnd.uniform(*size), mat, rnd, sub=2)
+    return m
+
+
+def fern(seed=1, n=9, L=2.6):
+    """low fern / agave clump: fronds radiating from the ground"""
+    m = Mesh(); rnd = np.random.default_rng(seed)
+    top = np.array([0, 0, 0.5])
+    for f in range(n):
+        a = 2 * math.pi * f / n + rnd.uniform(-0.2, 0.2); Lf = L * rnd.uniform(0.8, 1.15)
+        d = np.array([math.cos(a), math.sin(a), 0.0]); side = np.array([-math.sin(a), math.cos(a), 0.0])
+        q = m.newpart(); rows = []
+        for i in range(9):
+            s_ = i / 8; c = top + d * (Lf * s_) + np.array([0, 0, 1.6 * s_ * (1 - s_) * 2 - 0.6 * s_ * s_])
+            rows.append((c + side * 0.55, c, c - side * 0.55))
+        for i in range(8):
+            s0, s1 = i / 8, (i + 1) / 8
+            for j, (u0, u1) in enumerate(((-1, 0), (0, 1))):
+                A, B, C, D = rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]
+                m.tri(tuple(A), tuple(B), tuple(C), FROND, q, uva=(u0, s0), uvb=(u1, s0), uvc=(u1, s1)); m.tri(tuple(A), tuple(C), tuple(D), FROND, q, uva=(u0, s0), uvb=(u1, s1), uvc=(u0, s1))
     return m
 
 
@@ -499,6 +598,11 @@ def to_sprite(prefix, out, quant=True):
 if __name__ == '__main__':
     kind, out = sys.argv[1], sys.argv[2]
     m = {'house': house, 'palm': palm, 'ftree1': lambda: lsystem_tree(1), 'ftree2': lambda: lsystem_tree(5), 'ftree3': lambda: lsystem_tree(9), 'fbush1': lambda: fbush(1), 'fbush2': lambda: fbush(4), 'fbush3': lambda: fbush(7), 'boulder1': lambda: boulder(1), 'boulder2': lambda: boulder(2), 'boulder3': lambda: boulder(3),
+         'shrub1': lambda: fbush(11, 15, 9, 1.8, 1.4, (1.1, 1.6)), 'shrub2': lambda: fbush(12, 15, 5, 0.9, 0.6, (0.8, 1.1)), 'shrub3': lambda: fbush(13, 15, 12, 2.6, 1.0, (1.0, 1.4)),
+         'flower_red': lambda: fbush(21, 27, 6, 1.1, 0.7), 'flower_pink': lambda: fbush(22, 28, 6, 1.1, 0.7), 'flower_white': lambda: fbush(23, 29, 6, 1.1, 0.7),
+         'fern1': lambda: fern(1), 'fern2': lambda: fern(2, 12, 3.2), 'agave': lambda: fern(3, 7, 2.0),
+         'fence_h': lambda: fence(6.0, 'x'), 'fence_v': lambda: fence(6.0, 'y'), 'well': well, 'woodpile': woodpile, 'cart': cart,
+         'washing': washing, 'lamp': lamp, 'vegbed': vegbed,
          'house_b': lambda: kit_house(2, 21, 10, 2, 'side', shutter=20, door=21, chimney=-6.5),
          'house_c': lambda: kit_house(5, 13, 12, 1, 'front', shutter=4, door=21, plaster=22, chimney=3.0, awning=False),
          'house_d': lambda: kit_house(9, 17, 11, 3, 'side', shutter=4, door=5, chimney=5.5, awning=True)}[kind]()
