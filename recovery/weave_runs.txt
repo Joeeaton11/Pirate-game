@@ -10,3 +10,4 @@ Weave town houses: 63 8a16704c-cf69-44b2-a9b6-7943914819da, 37 1757828c-7c0f-4a1
 Weave house upgrade test (town_13) 2a008754-dcb2-46d8-b4f1-cfc01c05d0c4 (2026-12-14)
 Weave reference-style house test (town_13) baf34eca-5cf7-46ab-b910-a94b31498651 (2026-12-27)
 Weave paint-over test (3D terrain crop, Nano Banana 2.1, 7cr) 138fc1fd-53d8-4d8a-827f-920eaa3436b0 (2026-12-28)
+Weave paint-over full patch tiles 0-3 (Nano Banana 2.1, 4x7cr) 938aa23a-8c2c-465f-8829-da9f6a08c58d 9c5df007-9e43-4681-874e-32c98d8f61ae 2ef1652a-3006-42f7-9ced-e4673157422c 585d44b7-82f9-4f53-83a8-75b01ee1bc6d (2026-12-28)
