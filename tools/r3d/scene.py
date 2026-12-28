@@ -75,7 +75,8 @@ def crate(m, x0, y0, s, z0=0.0):
 def window(m, cx, z0, w, h, y, shutters=True):
     """a framed window on a +y wall at depth y: frame, glass with mullion, sill, optional open shutters."""
     x0, x1 = cx - w / 2, cx + w / 2
-    m.box(x0 - 0.25, x1 + 0.25, y, y + 0.12, z0 - 0.25, z0 + h + 0.25, TIMBER)
+    m.box(x0 - 0.3, x1 + 0.3, y, y + 0.35, z0 + h, z0 + h + 0.3, TIMBER)        # lintel
+    m.box(x0 - 0.3, x0, y, y + 0.35, z0 - 0.2, z0 + h, TIMBER); m.box(x1, x1 + 0.3, y, y + 0.35, z0 - 0.2, z0 + h, TIMBER)
     m.quad((x0, y + 0.13, z0 + h), (x1, y + 0.13, z0 + h), (x1, y + 0.13, z0), (x0, y + 0.13, z0), GLASS,
            [(0, 0), (2, 0), (2, 2), (0, 2)])
     m.box(cx - 0.1, cx + 0.1, y, y + 0.2, z0, z0 + h, TIMBER)
@@ -121,7 +122,7 @@ def house():
         slope = math.hypot(ex, R - ez)
         a, b = (ex, J + 1.0, ez), (0, J + 1.0, R)
         c, d = (0, -D - 0.8, R), (ex, -D - 0.8, ez)
-        if os.environ.get('TEXSAMPLE'):  # sampled painted tiles: texture x across the slope, y along the ridge
+        if False:  # sampled painted tiles (mushy when mirror-tiled; procedural tiles in the painted palette instead): texture x across the slope, y along the ridge
             m.quad(b, a, d, c, 41, [(0, (J + 1) * 0.5), (slope * 0.75 * sgn, (J + 1) * 0.5), (slope * 0.75 * sgn, (-D - 0.8) * 0.5), (0, (-D - 0.8) * 0.5)])
         else:
             m.quad(b, a, d, c, TILE, [(J + 1, 0), (J + 1, slope), (-D - 0.8, slope), (-D - 0.8, 0)])
@@ -149,8 +150,8 @@ def house():
     # striped awning over the shop window
     m.quad((-7.4, yw + 0.2, 7.3), (-0.2, yw + 0.2, 7.3), (-0.2, 3.0, 5.9), (-7.4, 3.0, 5.9), AWNING,
            [(-7.4, 0), (-0.2, 0), (-0.2, 1), (-7.4, 1)])
-    m.quad((-7.4, 3.0, 5.9), (-0.2, 3.0, 5.9), (-0.2, 3.05, 5.3), (-7.4, 3.05, 5.3), AWNING,
-           [(-7.4, 0.6), (-0.2, 0.6), (-0.2, 0.9), (-7.4, 0.9)])
+    m.quad((-7.4, 3.0, 5.9), (-0.2, 3.0, 5.9), (-0.2, 3.05, 4.9), (-7.4, 3.05, 4.9), 17,
+           [(-7.4, 0), (-0.2, 0), (-0.2, 1), (-7.4, 1)])
     # flower boxes under the upper windows, crates and a barrel by the door
     for cx in (-4.0, 4.0):
         m.box(cx - 1.6, cx + 1.6, J + 0.1, J + 0.9, 9.2, 9.75, CRATE)
@@ -244,7 +245,7 @@ def ico(m, c, r, mat, rnd, sub=2):
             ab, bc, ca = mid(a, b), mid(b, cc), mid(cc, a); nf += [(a, ab, ca), (b, bc, ab), (cc, ca, bc), (ab, bc, ca)]
         F = nf
     ph = rnd.uniform(0, 100)
-    disp = [1 + 0.28 * (math.sin(v[0] * 4.1 + ph) * math.sin(v[1] * 3.7 + ph * 0.7) * math.sin(v[2] * 4.6 + 1.3)) for v in V]
+    disp = [1 + 0.1 * (math.sin(v[0] * 4.1 + ph) * math.sin(v[1] * 3.7 + ph * 0.7) * math.sin(v[2] * 4.6 + 1.3)) for v in V]
     P = [tuple(c + v * r * d * np.array([1, 1, 0.8])) for v, d in zip(V, disp)]
     q = m.newpart()
     for a, b, cc in F:
@@ -274,7 +275,10 @@ def ftree(seed=1):
             for a in range(4):
                 an = a * math.pi / 2 + 0.4; cyl(m, p + np.array([0, 0, 0.9]), p + np.array([1.3 * math.cos(an), 1.3 * math.sin(an), 0]), r * 0.5, r * 0.25, 16, 5)
         if depth == 0 or L < 1.4:
-            ico(m, q, rnd.uniform(2.2, 2.9), 15, rnd); return
+            for k in range(3):
+                off = np.array([rnd.normal(0, 1.1), rnd.normal(0, 1.1), rnd.normal(0.3, 0.6)])
+                ico(m, q + off, rnd.uniform(1.4, 1.9), 15, rnd)
+            return
         n = 3 if depth > 1 else int(rnd.integers(2, 4))
         for i in range(n):
             ang = 2 * math.pi * i / n + rnd.uniform(-0.5, 0.5)
@@ -282,9 +286,9 @@ def ftree(seed=1):
             nd = d * math.cos(tilt) + np.array([math.cos(ang), math.sin(ang), 0]) * math.sin(tilt)
             nd[2] = abs(nd[2]) * 0.9 + 0.15; nd /= np.linalg.norm(nd)
             branch(q, nd, L * rnd.uniform(0.62, 0.78), r * 0.68, depth - 1)
-    branch(np.zeros(3), np.array([0.05, 0, 1.0]) / 1.0012, 3.6, 0.95, 3)
+    branch(np.zeros(3), np.array([0.05, 0, 1.0]) / 1.0012, 4.6, 1.0, 3)
     for k in range(5):   # a few extra clumps to close the crown
-        a = rnd.uniform(0, 2 * math.pi); ico(m, np.array([2.6 * math.cos(a), 2.6 * math.sin(a), 7.8 + rnd.uniform(-1, 1)]), rnd.uniform(2.4, 3.0), 15, rnd)
+        a = rnd.uniform(0, 2 * math.pi); ico(m, np.array([2.4 * math.cos(a), 2.4 * math.sin(a), 9.2 + rnd.uniform(-0.8, 0.8)]), rnd.uniform(2.2, 2.7), 15, rnd)
     return m
 
 
@@ -309,6 +313,11 @@ def to_sprite(prefix, out, quant=True):
     zc = zb[SS // 2::SS, SS // 2::SS][:H2, :W2]
     solid = cov >= 0.5
     out_rgb = col.copy()
+    occ = np.zeros((H2, W2))
+    for k_ in range(1, 6):
+        up = np.roll(zc, k_, 0); upsol = np.roll(solid, k_, 0)
+        occ = np.maximum(occ, (upsol & (up > zc + 0.6)) * (1 - (k_ - 1) / 5))
+    out_rgb *= (1 - 0.32 * occ)[..., None]
     # inner edges: the farther pixel at a change of part gets a dark line
     dark = np.zeros((H2, W2), bool)
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):

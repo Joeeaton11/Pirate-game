@@ -57,8 +57,8 @@ static int shade_mat(int m, float u, float v, float *c) {
     float row = floorf(v / 1.3f + 0.5f * fmodf(ch, 2.f)), t = fr(v / 1.3f + 0.5f * fmodf(ch, 2.f));
     float k = h2((int)ch, (int)row) * 0.22f - 0.05f;
     float bulge = 0.62f + 0.55f * sinf(3.14159f * s);         // round tile: lit crown, dark gutters
-    float lip = t > 0.82f ? 0.6f : (t < 0.12f ? 1.15f : 1.f); // shadow under each overlap
-    c[0] = (0.74f - k) * bulge * lip; c[1] = (0.33f - k * 0.5f) * bulge * lip; c[2] = (0.22f - k * 0.3f) * bulge * lip;
+    float lip = t > 0.78f ? 0.5f : (t < 0.14f ? 1.2f : 1.f); // shadow under each overlap
+    c[0] = (0.66f - k) * bulge * lip; c[1] = (0.29f - k * 0.45f) * bulge * lip; c[2] = (0.2f - k * 0.3f) * bulge * lip;
     float mo = fbm(u * 0.5f + 3, v * 0.5f); if (mo > 0.6f) { float a = fminf(1, (mo - 0.6f) * 5); c[0] = c[0] * (1 - 0.35f * a) + 0.05f * a; c[1] = c[1] * (1 - 0.35f * a) + 0.12f * a; c[2] *= 1 - 0.4f * a; } // moss
     break; }
   case 3: { // window glass: dark teal with a pale glint in the top-left of each pane
@@ -120,15 +120,17 @@ static int shade_mat(int m, float u, float v, float *c) {
     float k = 0.55f + 0.12f * h2(id, 3); k *= 1.f - (dx + dy) * 0.35f;
     if (f2 - f1 < 0.12f) k *= 0.55f;
     c[0] = k * 1.0f; c[1] = k * 0.95f; c[2] = k * 0.86f; break; }
-  case 34: return shade_mat(30, u, v, c); // albedo ground on stair risers (darkened later)
+  case 34: return shade_mat(30, u, v, c);
+  case 17: { float fu = fr(u / 1.0f) * 2 - 1; if (v > 0.55f + 0.45f * sqrtf(fmaxf(0, 1 - fu * fu))) return 0;
+    return shade_mat(7, u, 0.2f, c); } // albedo ground on stair risers (darkened later)
   case 15: { // leaf clumps: alpha-masked leaves, light tops, dark undersides
     float f = fbm(u * 2.2f, v * 2.2f);
-    if (f < 0.22f) return 0;
+    if (f < 0.12f) return 0;
     float k = 0.8f + 0.5f * (f - 0.3f);
     c[0] = 0.2f * k; c[1] = 0.48f * k; c[2] = 0.13f * k; break; }
   case 16: { float s = fbm(u * 1.5f, v * 6.f); c[0] = 0.4f + 0.1f * s; c[1] = 0.27f + 0.06f * s; c[2] = 0.16f; break; } // bark
   default:
-    if (m >= 40 && m < 40 + NT) { texs(m - 40, u, v, c); c[0] *= 1.22f; c[1] *= 1.22f; c[2] *= 1.22f; break; }
+    if (m >= 40 && m < 40 + NT) { texs(m - 40, u, v, c); { float gk = m == 40 ? 1.36f : 1.22f; c[0] *= gk; c[1] *= gk; c[2] *= gk * 0.97f; } break; }
     c[0] = c[1] = c[2] = 1; }
   return 1;
 }
@@ -183,7 +185,7 @@ int main(int argc, char **argv) {
       float px = x + 0.5f, py = y + 0.5f;
       float w0 = ((X[1] - px) * (Y[2] - py) - (X[2] - px) * (Y[1] - py)) / ar, w1 = ((X[2] - px) * (Y[0] - py) - (X[0] - px) * (Y[2] - py)) / ar, w2 = 1 - w0 - w1;
       if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-      if (t[i].mat == 9 || t[i].mat == 15) { float c[3]; if (!shade_mat(t[i].mat, w0 * U[0] + w1 * U[1] + w2 * U[2], w0 * VV[0] + w1 * VV[1] + w2 * VV[2], c)) continue; }
+      if (t[i].mat == 9 || t[i].mat == 15 || t[i].mat == 17) { float c[3]; if (!shade_mat(t[i].mat, w0 * U[0] + w1 * U[1] + w2 * U[2], w0 * VV[0] + w1 * VV[1] + w2 * VV[2], c)) continue; }
       float d = w0 * D[0] + w1 * D[1] + w2 * D[2]; if (d > sm[y * SW + x]) sm[y * SW + x] = d;
     }
   }
@@ -223,7 +225,15 @@ int main(int argc, char **argv) {
       float sky = 0.66f + 0.1f * N[2];
       float k = (sky + 0.6f * dif) * ao;
       // warm light, cool shade
-      if (t[i].mat == 15) { float q = floorf(k * 4.f) / 4.f + 0.12f; k = q; if (q > 0.95f) { col[0] *= 1.6f; col[1] *= 1.15f; } }
+      if (t[i].mat == 15) {
+        static const float RAMP[5][3] = {{0.11f, 0.27f, 0.12f}, {0.2f, 0.42f, 0.14f}, {0.33f, 0.58f, 0.16f}, {0.47f, 0.68f, 0.2f}, {0.66f, 0.8f, 0.3f}};
+        float f = fbm(u * 2.6f, v * 2.6f);
+        int idx = (int)floorf((sky + 0.75f * dif) * 3.4f - 1.65f + (f - 0.5f) * 2.6f);
+        if (idx < 0) idx = 0; if (idx > 4) idx = 4;
+        zb[y * W + x] = z; uint8_t *o = rgba + 4 * (y * W + x);
+        o[0] = RAMP[idx][0] * 255; o[1] = RAMP[idx][1] * 255; o[2] = RAMP[idx][2] * 255; o[3] = 255;
+        id[y * W + x] = (uint32_t)(t[i].part + 1); continue;
+      }
       float r = col[0] * (k + 0.05f * dif), g = col[1] * k, bb = col[2] * (k - 0.06f * dif + 0.04f * (1 - lit));
       zb[y * W + x] = z;
       uint8_t *o = rgba + 4 * (y * W + x);
