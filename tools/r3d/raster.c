@@ -56,10 +56,13 @@ static int shade_mat(int m, float u, float v, float *c) {
     float cu = u / 1.0f, ch = floorf(cu), s = fr(cu);
     float row = floorf(v / 1.3f + 0.5f * fmodf(ch, 2.f)), t = fr(v / 1.3f + 0.5f * fmodf(ch, 2.f));
     float k = h2((int)ch, (int)row) * 0.22f - 0.05f;
+    if (h2((int)ch * 7 + 1, (int)row * 3) > 0.93f) k -= 0.12f;        // odd replacement tiles, brighter
+    else if (h2((int)ch * 5 + 2, (int)row * 11) > 0.94f) k += 0.14f; // old dark tiles
     float bulge = 0.62f + 0.55f * sinf(3.14159f * s);         // round tile: lit crown, dark gutters
     float lip = t > 0.78f ? 0.5f : (t < 0.14f ? 1.2f : 1.f); // shadow under each overlap
     c[0] = (0.6f - k) * bulge * lip; c[1] = (0.265f - k * 0.45f) * bulge * lip; c[2] = (0.2f - k * 0.3f) * bulge * lip;
     { float l = (c[0] + c[1] + c[2]) / 3; for (int q = 0; q < 3; q++) c[q] = c[q] * 0.8f + l * 0.2f; c[0] *= 0.95f; }
+    if (getenv("R3D_ROOF")) { float rr, rg, rb; if (sscanf(getenv("R3D_ROOF"), "%f,%f,%f", &rr, &rg, &rb) == 3) { c[0] *= rr; c[1] *= rg; c[2] *= rb; } }
     float mo = fbm(u * 0.5f + 3, v * 0.5f); if (mo > 0.6f) { float a = fminf(1, (mo - 0.6f) * 5); c[0] = c[0] * (1 - 0.35f * a) + 0.05f * a; c[1] = c[1] * (1 - 0.35f * a) + 0.12f * a; c[2] *= 1 - 0.4f * a; } // moss
     break; }
   case 3: { // window glass: dark teal with a pale glint in the top-left of each pane
@@ -93,6 +96,7 @@ static int shade_mat(int m, float u, float v, float *c) {
     float g = 0.8f + 0.35f * (1.f - au) * (lf < 0.4f ? 1.f : 0.6f);
     c[0] = (0.16f + 0.2f * v * v) * g; c[1] = (0.46f + 0.12f * (1 - au)) * g; c[2] = (0.1f + 0.04f * v) * g;
     if (au < 0.1f) { c[0] = 0.5f; c[1] = 0.55f; c[2] = 0.22f; }
+    if (getenv("R3D_FERN")) { c[0] = c[0] * 1.5f + 0.05f; c[1] = c[1] * 1.18f + 0.04f; } // ferns: brighter yellow-green so they read on grass
     break; }
   case 10: c[0] = 0.5f; c[1] = 0.46f; c[2] = 0.42f; break; // chimney / sill stone
   case 11: c[0] = 0.62f; c[1] = 0.45f; c[2] = 0.18f; break; // coconuts

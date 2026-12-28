@@ -575,6 +575,20 @@ def to_sprite(prefix, out, quant=True):
             streak = np.maximum(streak, np.roll(src_, k_, 0) * (1 - k_ / 9) * (colh[None, :] > 0.35))
         gm_ = lightw & (streak > 0)
         out_rgb[gm_] *= (1 - 0.16 * streak[gm_])[..., None]
+    if os.environ.get('CLEAN', '1') == '1':
+        e_ = edge.copy()
+        for (ay, ax_), (by, bx_) in (((0, 1), (1, 0)), ((0, -1), (1, 0)), ((0, 1), (-1, 0)), ((0, -1), (-1, 0))):
+            n1_ = np.roll(np.roll(e_, ay, 0), ax_, 1); n2_ = np.roll(np.roll(e_, by, 0), bx_, 1)
+            diag = np.roll(np.roll(e_, ay + by, 0), ax_ + bx_, 1)
+            corner = e_ & n1_ & n2_ & ~diag
+            inside_ = solid & corner
+            e_[inside_] = False
+        edge = e_
+        # orphan interior pixels
+        from scipy.ndimage import median_filter
+        med = np.stack([median_filter(out_rgb[..., c], size=3) for c in range(3)], -1)
+        orph = solid & ~edge & ~dark & (np.abs(out_rgb - med).sum(-1) > 90)
+        out_rgb[orph] = med[orph]
     out_rgb[edge] = selout(out_rgb[edge], 0.38) * 0.7 + np.array([30, 20, 22]) * 0.3
     lum = out_rgb.mean(-1, keepdims=True)
     out_rgb = np.clip(lum + (out_rgb - lum) * 1.18, 0, 255)  # a little more saturation

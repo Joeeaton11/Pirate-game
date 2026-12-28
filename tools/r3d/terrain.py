@@ -208,6 +208,17 @@ def main(out):
         patch = src[oy + (yy - cy + r), ox + (xx - cx + r)]
         reg = grass[y0_:y1_, x0_:x1_]; reg[m_] = patch[m_]
     grass *= (0.88 + 0.24 * fbm(AX * 0.03, AY * 0.03, 71))[..., None]
+    if os.environ.get('CLEANGRASS', '1') == '1':
+        TONES = np.array([[40, 82, 36], [58, 110, 42], [84, 142, 50], [118, 172, 62]], np.float32)
+        f_ = fbm(AX * 0.07, AY * 0.07, 211) * 0.8 + fbm(AX * 0.25, AY * 0.25, 212) * 0.2
+        lvl_ = np.clip((f_ - 0.3) / 0.4 * 3.0 + (bay - 0.5) * 0.55, 0, 2.999)      # 3 bands, dithered 1-2 px borders
+        ti = lvl_.astype(int) + 1
+        clean = TONES[ti]
+        # tufts along the band borders: a dark blade pair under a light tip
+        border = (ti != np.roll(ti, 1, 0)) & (_hash(np.arange(AX.shape[1])[None, :] + np.zeros_like(ti), np.arange(AY.shape[0])[:, None] + np.zeros_like(ti), 213) > 0.55)
+        clean[border] = TONES[np.maximum(ti[border] - 1, 0)]
+        up = np.roll(border, -1, 0); clean[up] = TONES[np.minimum(ti[up] + 1, 3)]
+        grass = clean * 0.88 + grass * 0.12
     alb = grass.copy()
     # height-based blending: where grass gives way to dirt, the dirt shows first in the grass texture's dips
     dsoft = np.clip(np.maximum((n1 - 0.68) / 0.12 * (slope < 1.0), np.clip((slope - 1.0) / 0.4, 0, 1) * np.clip((2.2 - slope) / 0.4, 0, 1)), 0, 1)
@@ -437,8 +448,28 @@ def main(out):
         fringe |= rock & above & (k <= fr_len) & (fr_len > 1)
     src = np.roll(rgb, 2, 0)
     rgb[fringe] = src[fringe] * 0.72
+    if os.environ.get('RAMPS', '1') == '1':
+        greenish = rgb[..., 1] > rgb[..., 0] * 1.12
+        bluish = rgb[..., 2] > rgb[..., 0] + 25
+        # ground and path already use fixed tone sets (clean grass bands, painted dirt/cobbles); ramps tidy the lit 3D surfaces
+        groups = [(ids == 3, 9), (ids == 4, 6), (ids == 6, 8)]
+        for msk, ncol in groups:
+            if msk.sum() < 50: continue
+            px = rgb[msk].astype(np.uint8)
+            q = Image.fromarray(px[None, :, :]).quantize(colors=ncol, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+            pal_ = np.array(q.getpalette()[:ncol * 3], np.float32).reshape(-1, 3); ix_ = np.array(q)[0]
+            l_ = pal_.mean(-1, keepdims=True) / 255
+            pal_ = pal_ * np.concatenate([1 - 0.1 * (0.5 - l_), np.ones_like(l_), 1 + 0.14 * (0.5 - l_)], -1)   # hue-shift: cool darks, warm lights
+            rgb[msk] = np.clip(pal_[ix_], 0, 255)
     lum = rgb.mean(-1, keepdims=True); rgb = np.clip(lum + (rgb - lum) * 1.08, 0, 255)
     rgb = 255 * (rgb / 255) ** 1.12 * np.array([0.9, 0.87, 0.9])   # deeper, slightly cooler, like the target
+    if os.environ.get('CLEAN', '1') == '1':
+        from scipy.ndimage import median_filter
+        med = np.stack([median_filter(rgb[..., c], size=3) for c in range(3)], -1)
+        nb = [np.roll(np.roll(rgb, dy, 0), dx, 1) for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))]
+        same_nb = sum((np.abs(n_ - med).sum(-1) < 30) for n_ in nb)
+        orphan = (np.abs(rgb - med).sum(-1) > 70) & (same_nb >= 3) & ~np.isin(ids, [1, 7])   # keep waterfall / prop detail
+        rgb[orphan] = med[orphan]
     base = Image.fromarray(rgb.astype(np.uint8)).convert('RGBA')
     # screen position of a world point
     def scr(wx, wy, wz): return ((wx - x0) * PPU, (PA * wy - PB * wz - y0) * PPU)
@@ -498,7 +529,7 @@ def main(out):
         d = max(d, 0.6 * math.exp(-max(0.0, rd[0] - rw[0]) / 8.0))   # denser by the water
         return float(6.0 + 10.0 * (1 - d))
     def pl(n): return Image.open(os.path.join(ROOT, 'assets/r3d_test', 'pl_' + n + '.png'))
-    PLW = {'shrub1': 4.17, 'shrub2': 2.83, 'shrub3': 5.83, 'flower_red': 3.5, 'flower_pink': 3.83, 'flower_white': 3.67, 'fern1': 4.33, 'fern2': 5.5, 'agave': 2.83}
+    PLW = {'shrub1': 4.17, 'shrub2': 2.83, 'shrub3': 5.83, 'flower_red': 3.5, 'flower_pink': 3.83, 'flower_white': 3.67, 'fern1': 5.6, 'fern2': 7.0, 'agave': 3.8}
     PLI = {k: pl(k) for k in PLW}
     def moist_at(x, y):
         _, _, rd, rw, _, _, _ = build_height(np.array([x]), np.array([y])); return math.exp(-max(0.0, rd[0] - rw[0]) / 10.0)
