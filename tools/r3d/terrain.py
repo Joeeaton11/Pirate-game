@@ -513,7 +513,8 @@ def main(out):
         for t_ in range(ntree):
             for _ in range(12):
                 px, py = gx + rng.normal(0, 2.8), gy + rng.normal(0, 2.2)
-                if 3 < px < WX - 3 and 7 < py < WY - 1 and free(px, py, 4.5) and flat_ok(px, py, 1.0, 1.4, 1.5):
+                blocks_view = any(abs(px - cx) < hw + 6 and cy < py < cy + 27 for cx, cy, hw, dp, _, _ in PLOTS)   # keep tree crowns off the yards
+                if 3 < px < WX - 3 and 7 < py < WY - 1 and not blocks_view and free(px, py, 4.5) and flat_ok(px, py, 1.0, 1.4, 1.5):
                     pool = palms if rng.random() < 0.15 + 0.7 * mo else (fract if rng.random() < 0.55 else broad)
                     im, w = pool[int(rng.integers(len(pool)))]
                     w *= (1.08 if t_ == 0 else rng.uniform(0.78, 0.95))           # one big tree, smaller ones around it
