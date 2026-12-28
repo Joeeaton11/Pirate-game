@@ -229,7 +229,7 @@ def house_textures():
     return f'{plaster}:6,{roof}:6'
 
 
-def ico(m, c, r, mat, rnd, sub=2):
+def ico(m, c, r, mat, rnd, sub=2, flat=False, amp=0.1):
     """displaced icosphere (displacement mapping): a lumpy leaf clump"""
     t = (1 + 5 ** 0.5) / 2
     V = [np.array(v, float) for v in ((-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1))]
@@ -245,12 +245,13 @@ def ico(m, c, r, mat, rnd, sub=2):
             ab, bc, ca = mid(a, b), mid(b, cc), mid(cc, a); nf += [(a, ab, ca), (b, bc, ab), (cc, ca, bc), (ab, bc, ca)]
         F = nf
     ph = rnd.uniform(0, 100)
-    disp = [1 + 0.1 * (math.sin(v[0] * 4.1 + ph) * math.sin(v[1] * 3.7 + ph * 0.7) * math.sin(v[2] * 4.6 + 1.3)) for v in V]
+    disp = [1 + amp * (math.sin(v[0] * 4.1 + ph) * math.sin(v[1] * 3.7 + ph * 0.7) * math.sin(v[2] * 4.6 + 1.3)) for v in V]
     P = [tuple(c + v * r * d * np.array([1, 1, 0.8])) for v, d in zip(V, disp)]
     q = m.newpart()
     for a, b, cc in F:
         uv = lambda i: (P[i][0] + P[i][2] * 0.7, P[i][1] + P[i][2] * 0.7)
-        m.tri(P[a], P[b], P[cc], mat, q, tuple(V[a]), tuple(V[b]), tuple(V[cc]), uv(a), uv(b), uv(cc))
+        if flat: m.tri(P[a], P[b], P[cc], mat, q, uva=uv(a), uvb=uv(b), uvc=uv(cc))
+        else: m.tri(P[a], P[b], P[cc], mat, q, tuple(V[a]), tuple(V[b]), tuple(V[cc]), uv(a), uv(b), uv(cc))
 
 
 def cyl(m, a, b, ra, rb, mat, sides=7):
@@ -292,6 +293,13 @@ def ftree(seed=1):
     return m
 
 
+def boulder(seed=1):
+    m = Mesh(); rnd = np.random.default_rng(seed)
+    ico(m, np.array([0, 0, 1.0]), 1.6, 31, rnd, sub=1, flat=True, amp=0.35)
+    if seed % 2: ico(m, np.array([1.4, 0.6, 0.6]), 0.9, 31, rnd, sub=1, flat=True, amp=0.35)
+    return m
+
+
 def fbush(seed=1):
     """flowering shrub: a low mound of leaf clumps with flowers"""
     m = Mesh(); rnd = np.random.default_rng(seed)
@@ -326,7 +334,9 @@ def to_sprite(prefix, out, quant=True):
     for k_ in range(1, 6):
         up = np.roll(zc, k_, 0); upsol = np.roll(solid, k_, 0)
         occ = np.maximum(occ, (upsol & (up > zc + 0.6)) * (1 - (k_ - 1) / 5))
-    out_rgb *= (1 - 0.32 * occ)[..., None]
+    aos = float(os.environ.get('AO', '0.32'))
+    out_rgb *= (1 - aos * occ)[..., None]
+    out_rgb[..., 0] *= 1 - 0.1 * occ; out_rgb[..., 2] *= 1 + 0.08 * occ   # occlusion leans blue-green
     # inner edges: the farther pixel at a change of part gets a dark line
     dark = np.zeros((H2, W2), bool)
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
@@ -376,7 +386,7 @@ def to_sprite(prefix, out, quant=True):
 
 if __name__ == '__main__':
     kind, out = sys.argv[1], sys.argv[2]
-    m = {'house': house, 'palm': palm, 'ftree1': lambda: ftree(1), 'ftree2': lambda: ftree(5), 'ftree3': lambda: ftree(9), 'fbush1': lambda: fbush(1), 'fbush2': lambda: fbush(4), 'fbush3': lambda: fbush(7)}[kind]()
+    m = {'house': house, 'palm': palm, 'ftree1': lambda: ftree(1), 'ftree2': lambda: ftree(5), 'ftree3': lambda: ftree(9), 'fbush1': lambda: fbush(1), 'fbush2': lambda: fbush(4), 'fbush3': lambda: fbush(7), 'boulder1': lambda: boulder(1), 'boulder2': lambda: boulder(2), 'boulder3': lambda: boulder(3)}[kind]()
     if os.environ.get('TEXSAMPLE'): os.environ['R3D_TEX'] = house_textures()
     m.write('/tmp/r3d_' + kind + '.bin')
     subprocess.run([RASTER, '/tmp/r3d_' + kind + '.bin', str(6 * SS), '/tmp/r3d_' + kind], check=True)

@@ -327,11 +327,14 @@ def main(out):
         line = (nz > zb + 1.2) & (nid != ids) | ((nid != ids) & (np.minimum(ids, nid) >= 5) & (nz > zb + 0.3))
         rgb[line] *= 0.5
     rock = ids == 3
+    # lit lip along every cliff top: the first rock pixels under the grass catch the sun
+    top1 = rock & (np.roll(ids, 1, 0) == 2); top2 = rock & np.roll(top1, 1, 0) & ~top1
+    rgb[top1] = np.array([206, 200, 188]); rgb[np.roll(top1, -1, 0) & (ids == 2)] *= 1.18; rgb[top2] = rgb[top2] * 0.6 + np.array([150, 145, 138]) * 0.4
     fr_len = (1 + 3 * fbm(np.arange(W2)[None, :] * 0.35, np.zeros((1, W2)), 101)).astype(int)
     fringe = np.zeros_like(rock)
     for k in range(1, 5):
         above = np.roll(ids, k, 0) == 2
-        fringe |= rock & above & (k <= fr_len)
+        fringe |= rock & above & (k <= fr_len) & (fr_len > 1)
     src = np.roll(rgb, 2, 0)
     rgb[fringe] = src[fringe] * 0.72
     lum = rgb.mean(-1, keepdims=True); rgb = np.clip(lum + (rgb - lum) * 1.08, 0, 255)
@@ -364,6 +367,7 @@ def main(out):
     fb = [Image.open(os.path.join(ROOT, f'assets/r3d_test/fbush{i}.png')) for i in (1, 2, 3)]
     bush = fb[0]
     rock = load('rock_3'); stump = load('stump_0')
+    bould = [Image.open(os.path.join(ROOT, f'assets/r3d_test/boulder{i}.png')) for i in (1, 2, 3)]
     HOUSE = [(s_[2], s_[3]) for s_ in sprites]
     def free(px, py, r):
         if any(abs(px - hx) < 11 and hy - 13 < py < hy + 18 for hx, hy in HOUSE): return False
@@ -384,6 +388,16 @@ def main(out):
         if rng.random() < 0.45 or not free(px, py, 3.0) or not flat_ok(px, py, 0.8): continue
         im, w = (fb[int(rng.integers(3))], rng.uniform(4.0, 5.5)) if rng.random() < 0.9 else (stump, 4)
         sprites.append((py, im, px, py, w)); placed.append((px, py))
+    # boulders strung along the cliff tops
+    ntop = 0
+    for _ in range(4000):
+        if ntop >= 16: break
+        px, py = rng.uniform(3, WX - 3), rng.uniform(6, WY - 3)
+        h0 = ground_h(px, py); h1 = ground_h(px, py + 3.0)
+        _, _, rd, rw, pd, pw, _ = build_height(np.array([px]), np.array([py]))
+        if h0 - h1 > 3.5 and abs(ground_h(px, py - 1.2) - h0) < 0.5 and rd[0] > rw[0] + 1.5 and pd[0] > pw + 1.5 and free(px, py, 2.5):
+            im = bould[int(rng.integers(3))] if rng.random() < 0.7 else rock
+            sprites.append((py, im, px, py, rng.uniform(2.2, 3.8))); placed.append((px, py)); ntop += 1
     # boulders at the feet of the cliffs
     nb = 0
     for _ in range(3000):
@@ -392,7 +406,7 @@ def main(out):
         h0 = ground_h(px, py); h1 = ground_h(px, py - 2.0)
         _, _, rd, rw, pd, pw, _ = build_height(np.array([px]), np.array([py]))
         if h1 - h0 > 2.5 and rd[0] > rw[0] + 1.5 and pd[0] > pw + 1.5 and free(px, py, 3):
-            sprites.append((py, rock, px, py, rng.uniform(3, 5.5))); placed.append((px, py)); nb += 1
+            sprites.append((py, bould[int(rng.integers(3))] if rng.random() < 0.5 else rock, px, py, rng.uniform(3, 5.5))); placed.append((px, py)); nb += 1
     print('trees', len([1 for s_ in sprites if s_[4] > 10]), 'boulders', nb, 'pools', POOLS)
     # reeds along the banks: tiny generated tufts
     reeds = []
@@ -414,9 +428,9 @@ def main(out):
     for _, im, wx, wy, w in sprites:
         if im.width < 20: continue
         W_ = w * PPU; sx, sy = scr(wx, wy, ground_h(wx, wy))
-        dr.ellipse((sx - W_ * 0.32 + W_ * 0.12, sy - W_ * 0.14, sx + W_ * 0.32 + W_ * 0.12, sy + W_ * 0.06), fill=110)
+        dr.ellipse((sx - W_ * 0.32 + W_ * 0.12, sy - W_ * 0.14, sx + W_ * 0.32 + W_ * 0.12, sy + W_ * 0.06), fill=135)
     sh = sh.filter(ImageFilter.GaussianBlur(3))
-    darkk = Image.new('RGBA', base.size, (20, 40, 30, 255)); darkk.putalpha(sh)
+    darkk = Image.new('RGBA', base.size, (10, 32, 44, 255)); darkk.putalpha(sh)
     base.alpha_composite(darkk)
     for _, im, wx, wy, w in sorted(sprites, key=lambda s: s[0]):
         W_ = max(1, round(w * PPU)); H_ = max(1, round(W_ * im.height / im.width))

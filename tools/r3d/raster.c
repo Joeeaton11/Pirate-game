@@ -133,7 +133,7 @@ static int shade_mat(int m, float u, float v, float *c) {
     if (f < 0.12f) return 0;
     float k = 0.8f + 0.5f * (f - 0.3f);
     c[0] = 0.2f * k; c[1] = 0.48f * k; c[2] = 0.13f * k; break; }
-  case 16: { float s = fbm(u * 1.5f, v * 6.f); c[0] = 0.4f + 0.1f * s; c[1] = 0.27f + 0.06f * s; c[2] = 0.16f; break; } // bark
+  case 16: { float s = fbm(u * 1.5f, v * 6.f); c[0] = 0.52f + 0.12f * s; c[1] = 0.35f + 0.07f * s; c[2] = 0.21f; break; } // bark
   default:
     if (m >= 40 && m < 40 + NT) { texs(m - 40, u, v, c); { float gk = m == 40 ? 1.36f : 1.22f; c[0] *= gk; c[1] *= gk; c[2] *= gk * 0.97f; } break; }
     c[0] = c[1] = c[2] = 1; }
@@ -230,14 +230,19 @@ int main(int argc, char **argv) {
       float sky = 0.66f + 0.1f * N[2];
       float k = (sky + 0.6f * dif) * ao;
       // warm light, cool shade
+      if ((t[i].mat == 15 || t[i].mat == 18) && (N[1] * PB + N[2] * PA) < 0.42f && h2(x / 4, y / 4 + 7) > 0.45f) continue;
       if (t[i].mat == 15 || t[i].mat == 18) {
-        static const float RAMP[5][3] = {{0.11f, 0.27f, 0.12f}, {0.2f, 0.42f, 0.14f}, {0.33f, 0.58f, 0.16f}, {0.42f, 0.62f, 0.19f}, {0.58f, 0.74f, 0.27f}};
+        static const float RAMP[5][3] = {{0.06f, 0.16f, 0.1f}, {0.12f, 0.3f, 0.12f}, {0.24f, 0.45f, 0.13f}, {0.39f, 0.58f, 0.16f}, {0.62f, 0.76f, 0.27f}};
         float f = fbm(u * 2.6f, v * 2.6f);
-        int idx = (int)floorf((sky + 0.75f * dif) * 3.4f - 1.65f + (f - 0.5f) * 2.6f);
+        int idx = (int)floorf(powf(fmaxf(0.f, ndl), 1.6f) * (0.3f + 0.7f * lit) * 4.6f + 0.1f + (f - 0.5f) * 1.4f);
+        { // small leaves: dots one band lighter on the lit side, one darker in the shade
+          int gx = (int)floorf(u * 1.7f), gy = (int)floorf(v * 1.7f); float lx = fr(u * 1.7f) - 0.5f, ly = fr(v * 1.7f) - 0.5f;
+          if (h2(gx + 17, gy * 3) > 0.35f && lx * lx * 1.8f + ly * ly < 0.09f) idx += idx >= 2 ? 1 : -1; }
+        if (getenv("R3D_LEAFZ") && P[2] < atof(getenv("R3D_LEAFZ"))) idx -= 1;   // lower, inner clumps sit in shade
         if (idx < 0) idx = 0; if (idx > 4) idx = 4;
         zb[y * W + x] = z; uint8_t *o = rgba + 4 * (y * W + x);
         o[0] = RAMP[idx][0] * 255; o[1] = RAMP[idx][1] * 255; o[2] = RAMP[idx][2] * 255; o[3] = 255;
-        if (t[i].mat == 18 && idx >= 2) { // small flower dots on the lit side
+        if (t[i].mat == 18 && idx >= 1) { // small flower dots on the lit side
           int gx = (int)floorf(u * 2.4f), gy = (int)floorf(v * 2.4f);
           float hh = h2(gx * 3 + 11, gy * 5 + 7), fx = fr(u * 2.4f) - 0.5f, fy = fr(v * 2.4f) - 0.5f;
           static const uint8_t FL[3][3] = {{225, 50, 70}, {240, 120, 160}, {250, 240, 235}};
@@ -246,6 +251,7 @@ int main(int argc, char **argv) {
         id[y * W + x] = (uint32_t)(t[i].part + 1); continue;
       }
       float r = col[0] * (k + 0.05f * dif), g = col[1] * k, bb = col[2] * (k - 0.06f * dif + 0.04f * (1 - lit));
+      { float sh = 1.f - fminf(1.f, dif * 1.8f); r *= 1.f - 0.2f * sh; g *= 1.f - 0.07f * sh; bb *= 1.f + 0.14f * sh; }
       zb[y * W + x] = z;
       uint8_t *o = rgba + 4 * (y * W + x);
       o[0] = fminf(255, r * 255); o[1] = fminf(255, g * 255); o[2] = fminf(255, fmaxf(0, bb) * 255); o[3] = 255;
