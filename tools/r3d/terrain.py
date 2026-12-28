@@ -97,8 +97,42 @@ def base_height(x, y):
     return h
 
 
+EROS = {}
+PLOTS = [(28.0, 30.0, 10, 15, 'house_3d_textured', 17.67), (104.0, 70.0, 8, 13, 'house_c', 14.83), (14.0, 52.0, 12, 12, 'house_b', 22.83)]
+
+
+def erosion_grid():
+    """hydraulic erosion: run rain droplets over the natural terrain once, keep the change as a grid"""
+    if 'd' in EROS: return EROS
+    xs = np.arange(-2, WX + 2 + 1e-6, G); ys = np.arange(-2, WY + 2 + 1e-6, G)
+    X, Y = np.meshgrid(xs, ys); h0 = base_height(X, Y).astype(np.float32)
+    h0.tofile('/tmp/er_in.f32')
+    subprocess.run(['/tmp/erode', '/tmp/er_in.f32', str(h0.shape[1]), str(h0.shape[0]), str(G), '30000', '3', '/tmp/er_out.f32'], check=True)
+    h1 = np.fromfile('/tmp/er_out.f32', np.float32).reshape(h0.shape)
+    from scipy.ndimage import gaussian_filter
+    d = gaussian_filter(h1 - h0, 0.6)
+    EROS.update(d=np.clip(d * 0.7, -1.4, 0.7), x0=-2, y0=-2)
+    return EROS
+
+
+def erosion_at(x, y):
+    e = erosion_grid(); d = e['d']
+    fx = np.clip((x - e['x0']) / G, 0, d.shape[1] - 1.001); fy = np.clip((y - e['y0']) / G, 0, d.shape[0] - 1.001)
+    ix, iy = fx.astype(int), fy.astype(int); tx, ty = fx - ix, fy - iy
+    return (d[iy, ix] * (1 - tx) * (1 - ty) + d[iy, ix + 1] * tx * (1 - ty) + d[iy + 1, ix] * (1 - tx) * ty + d[iy + 1, ix + 1] * tx * ty)
+
+
 def build_height(x, y):
+    x = np.asarray(x, float); y = np.asarray(y, float)
     h = base_height(x, y)
+    if os.environ.get('EROSION', '1') == '1':
+        h = h + erosion_at(x, y)
+    # building plot: a level pad cut into the terrace for the house
+    for cx, cy, hw, dp, _, _ in PLOTS:
+        ph_ = float(base_height(np.array([cx]), np.array([cy - dp / 2]))[0])
+        dx_ = np.clip((np.abs(x - cx) - hw) / 2.5, 0, 1); dy_ = np.clip(np.maximum(cy - dp - y, y - cy - 3) / 2.5, 0, 1)
+        t_ = np.maximum(dx_, dy_); t_ = t_ * t_ * (3 - 2 * t_)
+        h = ph_ + (h - ph_) * t_
     # river: bed follows the land but only ever goes down as it flows south
     rd, ra = polyline_dist(x, y, RIVER)
     cs = np.array(RIVER); rs = base_height(cs[:, 0], cs[:, 1]) - 1.4
@@ -154,15 +188,38 @@ def main(out):
     grass, dirt = tex('grass'), tex('dirt')
     n1 = fbm(AX * 0.12, AY * 0.12, 21)
     grass2 = tex('grass_b')
-    gm = fbm(AX * 0.045, AY * 0.045, 61) > 0.55
-    grass[gm] = grass2[gm]
+    BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + 0.5) / 16
+    bay = BAYER[np.arange(AY.shape[0])[:, None] % 4, np.arange(AX.shape[1])[None, :] % 4]
+    def dith(soft):  # ordered (Bayer) dithering turns a soft 0..1 mask into a crisp pixel-art transition
+        return soft > bay
+    def lum(t): return t.mean(-1) / 255
+    gm = np.clip((fbm(AX * 0.045, AY * 0.045, 61) - 0.5) / 0.1, 0, 1)
+    grass = np.where(dith(gm)[..., None], grass2, grass)
+    # texture bombing: stamp random patches of the painted grass at random offsets with dithered round masks
+    src = np.array(Image.open('/tmp/tex_grass.png').convert('RGB'), np.float32); sh_, sw_ = src.shape[:2]
+    nst = int(WX * WY / 30)
+    for _ in range(nst):
+        r = int(rng.integers(10, 22)); cx, cy = int(rng.integers(0, AX.shape[1])), int(rng.integers(0, AY.shape[0]))
+        ox, oy = int(rng.integers(0, sw_ - 2 * r)), int(rng.integers(0, sh_ - 2 * r))
+        y0_, y1_ = max(0, cy - r), min(AY.shape[0], cy + r); x0_, x1_ = max(0, cx - r), min(AX.shape[1], cx + r)
+        yy, xx = np.mgrid[y0_:y1_, x0_:x1_]
+        soft = np.clip(1.4 - np.hypot(yy - cy, xx - cx) / r * 1.4, 0, 1)
+        m_ = soft > bay[y0_:y1_, x0_:x1_]
+        patch = src[oy + (yy - cy + r), ox + (xx - cx + r)]
+        reg = grass[y0_:y1_, x0_:x1_]; reg[m_] = patch[m_]
     grass *= (0.88 + 0.24 * fbm(AX * 0.03, AY * 0.03, 71))[..., None]
     alb = grass.copy()
-    dirty = ((n1 > 0.74) & (slope < 1.0)) | ((slope > 0.9) & (slope < 2.2))
+    # height-based blending: where grass gives way to dirt, the dirt shows first in the grass texture's dips
+    dsoft = np.clip(np.maximum((n1 - 0.68) / 0.12 * (slope < 1.0), np.clip((slope - 1.0) / 0.4, 0, 1) * np.clip((2.2 - slope) / 0.4, 0, 1)), 0, 1)
+    hb = dsoft + (0.5 - lum(grass)) * 0.9 + (lum(dirt) - 0.5) * 0.4
+    dirty = dith(np.clip(hb, 0, 1))
     alb[dirty] = dirt[dirty] * 0.85 + grass[dirty] * 0.15
-    # river banks: sand/dirt lip
-    bank = (RDa < RWa + 1.2 + 0.8 * n1) & (Wa <= Ha)
+    # river banks: sand lip, dithered, darker where wet
+    bsoft = np.clip((RWa + 1.4 + 0.8 * n1 - RDa) / 0.8, 0, 1)
+    bank = dith(bsoft) & (Wa <= Ha)
     alb[bank] = dirt[bank] * np.array([1.05, 1.0, 0.9])
+    wet = (Wa <= Ha) & (RDa < RWa + 0.55 + 0.25 * fbm(AX * 1.2, AY * 1.2, 151))
+    alb[wet] = alb[wet] * np.array([0.62, 0.62, 0.68])
     # path: sampled painted cobbles, edges worn away by an alpha mask (missing stones, dirt, grass creeping in)
     cob = tex('cobble') * 1.05
     wear = 0.9 * fbm(AX * 0.7, AY * 0.7, 81) + 0.35 * fbm(AX * 2.5, AY * 2.5, 82)
@@ -174,6 +231,10 @@ def main(out):
     stones = fray & (hs > 0.55) & (PDa < 3.0)
     alb[stones] = cob[stones]
     alb[core] = cob[core]
+    rut = core & (np.abs(PDa - 1.05) < 0.14) & (fbm(AX * 0.9, AY * 0.9, 161) > 0.35)
+    alb[rut] *= 0.72
+    pud = core & (fbm(AX * 0.55, AY * 0.55, 171) > 0.74)
+    alb[pud] = np.array([70, 105, 115]); alb[pud & (fbm(AX * 2, AY * 2, 172) > 0.62)] = np.array([150, 190, 195])
     tuft = (PDa > 1.6) & (PDa < 3.2) & (fbm(AX * 1.3, AY * 1.3, 84) > 0.68) & land
     alb[tuft] = grass[tuft]
     pe = core & ~np.roll(core, 1, 0) | core & ~np.roll(core, -1, 0) | core & ~np.roll(core, 1, 1) | core & ~np.roll(core, -1, 1)
@@ -194,7 +255,21 @@ def main(out):
     foam = (np.abs(RDa - RWa + 0.6) < 0.35 + 0.25 * fbm(AX * 0.8, AY * 0.8, 51))
     isw = Wa > Ha
     alb[isw] = wcol[isw]
-    alb[isw & foam] = np.array([225, 245, 245])
+    # shoreline foam from a signed distance field of the water: a solid line on the bank, a broken ripple further out
+    from scipy.ndimage import distance_transform_edt
+    sdf = distance_transform_edt(isw) / PPU
+    fn = fbm(AX * 0.7, AY * 0.7, 51); fl = fbm(RAa * 0.3 + warp, sdf * 2, 52)
+    alb[isw & (sdf < 0.3 + 0.2 * fn)] = np.array([225, 245, 245])
+    ring = isw & (np.abs(sdf - 0.95 - 0.3 * fn) < 0.09) & (fl > 0.45)
+    alb[ring] = alb[ring] * 0.4 + np.array([210, 240, 240]) * 0.6
+    # specular glints: sparse sun sparkles, a 1-px star now and then
+    gh = _hash(np.arange(AX.shape[1])[None, :] // 2 + np.zeros_like(AX, dtype=np.int64), np.arange(AY.shape[0])[:, None] // 2 + np.zeros_like(AY, dtype=np.int64), 181)
+    glint = isw & (sdf > 0.6) & (gh > 0.985) & (fbm(AX * 0.4, AY * 0.4, 182) > 0.5)
+    alb[glint] = np.array([255, 255, 245])
+    gy_, gx_ = np.nonzero(glint)
+    for dy_, dx_ in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        yy, xx = np.clip(gy_ + dy_, 0, AY.shape[0] - 1), np.clip(gx_ + dx_, 0, AX.shape[1] - 1)
+        ok = isw[yy, xx]; alb[yy[ok], xx[ok]] = alb[yy[ok], xx[ok]] * 0.4 + np.array([200, 240, 240]) * 0.6
     for _, px_, py_ in POOLS:   # churned white water in the plunge pools
         dpool = np.hypot(AX - px_, AY - py_)
         churn = isw & (dpool < 5.5) & (fbm(AX * 0.9, AY * 0.9, 91) > 0.48 + dpool * 0.06)
@@ -222,16 +297,19 @@ def main(out):
         px_, py_ = int(dx_ * PPU), int(dy_ * PPU)
         if not (2 <= px_ < alb.shape[1] - 3 and 4 <= py_ < alb.shape[0] - 1) or not grassy[py_, px_]: continue
         r_ = rng.random(); base_c = alb[py_, px_].copy()
-        if r_ < 0.6:   # grass tuft: 3 blades, dark and light
+        sun_ = 1 - math.exp(-max(0.0, RDa[py_, px_] - RWa[py_, px_]) / 14.0) * 1.0
+        if r_ < 0.75 - 0.35 * sun_:   # grass tuft: 3 blades, dark and light
             for bx_, h_ in ((-1, 3), (0, 4), (1, 2)):
                 for k_ in range(h_): alb[py_ - k_, px_ + bx_] = base_c * (0.62 if k_ < h_ - 1 else 1.25)
-        elif r_ < 0.82:  # flower
+        elif r_ < 0.97 - 0.1 * sun_:  # flower (more of them out in the sun)
             col = [(250, 240, 120), (240, 120, 150), (250, 250, 250), (170, 140, 240)][int(rng.integers(4))]
             alb[py_ + 1, px_] = base_c * 0.6; alb[py_, px_] = col; alb[py_ - 1, px_] = col; alb[py_, px_ - 1] = col; alb[py_, px_ + 1] = col
         else:          # pebble
             alb[py_:py_ + 2, px_:px_ + 2] = (128, 124, 116); alb[py_, px_] = (175, 170, 160); alb[py_ + 2, px_:px_ + 2] = base_c * 0.6
     FERN = ["..a.a..", ".abab.b", "abbbbba", ".abcba.", "..bcb..", "...c..."]
     dens = np.clip((fbm(AX * 0.06, AY * 0.06, 131) - 0.35) / 0.25, 0, 1)
+    moistA = np.exp(-np.maximum(0, RDa - RWa) / 10.0)
+    dens = np.clip(np.maximum(dens, np.maximum(moistA * 0.9, foot[..., 0] * 2.2)), 0, 1)   # ferns: shade under cliffs, damp by the river
     NF = [0]
     under = poisson(lambda x, y: 0.95, 0.5, 0.5, WX - 0.5, WY - 0.5, rng, k=10, rmin=0.95)
     for (dx_, dy_) in under:
@@ -327,6 +405,11 @@ def main(out):
         line = (nz > zb + 1.2) & (nid != ids) | ((nid != ids) & (np.minimum(ids, nid) >= 5) & (nz > zb + 0.3))
         rgb[line] *= 0.5
     rock = ids == 3
+    # curvature / cavity from the depth buffer: recessed pixels darken, ridges and edges brighten
+    zn = (np.roll(zb, 1, 0) + np.roll(zb, -1, 0) + np.roll(zb, 1, 1) + np.roll(zb, -1, 1)) / 4
+    cav = np.clip(zb - zn, -1.2, 1.2)
+    k_ = np.where(rock, 1.0, 0.35)
+    rgb *= np.clip(1 + cav * 0.45 * k_, 0.55, 1.35)[..., None]
     # lit lip along every cliff top: the first rock pixels under the grass catch the sun
     top1 = rock & (np.roll(ids, 1, 0) == 2); top2 = rock & np.roll(top1, 1, 0) & ~top1
     rgb[top1] = np.array([206, 200, 188]); rgb[np.roll(top1, -1, 0) & (ids == 2)] *= 1.18; rgb[top2] = rgb[top2] * 0.6 + np.array([150, 145, 138]) * 0.4
@@ -351,8 +434,8 @@ def main(out):
         return (hh.max() - hh.min() < 0.6) and bool((rd > rw + 3).all()) and (pd.min() > pw + 2.5)
     sprites = []
     house = Image.open('/tmp/house_tex.png')
-    for hx, hy in [(30, 30), (24, 34), (36, 26), (20, 24), (40, 34), (16, 40)]:
-        if flat_ok(hx, hy - 6, 7): sprites.append((hy, house, hx, hy, 17.67)); break
+    for cx, cy, hw, dp, nm, wu in PLOTS:
+        sprites.append((cy, Image.open(os.path.join(ROOT, 'assets/r3d_test', nm + '.png')), cx, cy, wu))
     placed = [(s_[2], s_[3] - 4) for s_ in sprites] + [(s_[2] + dx, s_[3] - 4) for s_ in sprites for dx in (-6, 6)]
     palm = Image.open(os.path.join(ROOT, 'assets/r3d_test/palm_3d.png'))
     objs = os.path.join(ROOT, 'src/blueprint/artObjects.generated.ts')
@@ -368,24 +451,28 @@ def main(out):
     bush = fb[0]
     rock = load('rock_3'); stump = load('stump_0')
     bould = [Image.open(os.path.join(ROOT, f'assets/r3d_test/boulder{i}.png')) for i in (1, 2, 3)]
-    HOUSE = [(s_[2], s_[3]) for s_ in sprites]
     def free(px, py, r):
-        if any(abs(px - hx) < 11 and hy - 13 < py < hy + 18 for hx, hy in HOUSE): return False
+        if any(abs(px - cx) < hw + 1.5 and cy - dp - 1 < py < cy + 18 for cx, cy, hw, dp, _, _ in PLOTS): return False
         if abs(px - bx) < 9 and by - 8 < py < by + 18: return False
         return all(math.hypot(px - a, py - b) >= r for a, b in placed)
     # trees by Poisson disk: radius shrinks where a density field says "wood", grows in the meadows
     def tree_r(x, y):
         d = fbm(x * 0.045, y * 0.045, 121); d = np.clip((d - 0.38) / 0.3, 0, 1)
+        _, _, rd, rw, _, _, _ = build_height(np.array([x]), np.array([y]))
+        d = max(d, 0.6 * math.exp(-max(0.0, rd[0] - rw[0]) / 8.0))   # denser by the water
         return float(6.0 + 10.0 * (1 - d))
     for px, py in poisson(tree_r, 3, 7, WX - 3, WY - 1, rng, rmin=6.0):
         if not free(px, py, 5.0) or not flat_ok(px, py, 1.0, 1.4, 1.5): continue
         _, _, rd, rw, _, _, _ = build_height(np.array([px]), np.array([py]))
+        moist = math.exp(-max(0.0, rd[0] - rw[0]) / 10.0)          # ecotope: palms love the wet ground by the river
         roll = rng.random()
-        pool = palms if (rd[0] < rw[0] + 9 and roll < 0.75) or roll < 0.25 else (fract if roll < 0.62 else broad)
+        pool = palms if roll < 0.12 + 0.72 * moist else (fract if rng.random() < 0.55 else broad)
         im, w = pool[int(rng.integers(len(pool)))]
         sprites.append((py, im, px, py, w * rng.uniform(0.9, 1.08))); placed.append((px, py))
     for px, py in poisson(lambda x, y: 3.4, 3, 7, WX - 3, WY - 1, rng, rmin=3.4):  # bushes and stumps
-        if rng.random() < 0.45 or not free(px, py, 3.0) or not flat_ok(px, py, 0.8): continue
+        _, _, rd, rw, _, _, _ = build_height(np.array([px]), np.array([py]))
+        sunny = 1 - math.exp(-max(0.0, rd[0] - rw[0]) / 14.0)
+        if rng.random() > 0.25 + 0.5 * sunny or not free(px, py, 3.0) or not flat_ok(px, py, 0.8): continue
         im, w = (fb[int(rng.integers(3))], rng.uniform(4.0, 5.5)) if rng.random() < 0.9 else (stump, 4)
         sprites.append((py, im, px, py, w)); placed.append((px, py))
     # boulders strung along the cliff tops
@@ -432,12 +519,40 @@ def main(out):
     sh = sh.filter(ImageFilter.GaussianBlur(3))
     darkk = Image.new('RGBA', base.size, (10, 32, 44, 255)); darkk.putalpha(sh)
     base.alpha_composite(darkk)
+    from PIL import ImageEnhance
+    def vary(im):   # per-instance variation: shift hue, saturation and brightness a little
+        if im.width < 20 or getattr(im, 'is_house', False): return im
+        a = np.array(im.convert('RGBA')).astype(np.float32); rgb_ = a[..., :3]
+        h_ = rng.uniform(-1, 1); l_ = rng.uniform(0.92, 1.08)
+        rgb_ = rgb_ * l_ + np.array([h_ * 10, h_ * 4, -h_ * 6])
+        a[..., :3] = np.clip(rgb_, 0, 255); return Image.fromarray(a.astype(np.uint8), 'RGBA')
     for _, im, wx, wy, w in sorted(sprites, key=lambda s: s[0]):
+        if w > 6 and w < 17: im = vary(im)
         W_ = max(1, round(w * PPU)); H_ = max(1, round(W_ * im.height / im.width))
         sx, sy = scr(wx, wy, ground_h(wx, wy))
         base.alpha_composite(im.resize((W_, H_), Image.NEAREST), (round(sx - W_ / 2), round(sy - H_)))
     bx0, by0 = scr(1.5, 1.5, 14)[0], scr(1.5, 6.0, 14)[1]; bx1, by1 = scr(WX - 1.5, WY - 1.5, 0)
-    base.crop((int(bx0), int(max(0, by0)), int(bx1), int(min(base.height, by1)))).convert('RGB').save(out)
+    final = base.crop((int(bx0), int(max(0, by0)), int(bx1), int(min(base.height, by1)))).convert('RGB')
+    final.save(out.replace('.png', '_nolut.png'))
+    # palette LUT: snap every colour to the target image's own palette (a 32-level 3D lookup table)
+    if os.environ.get('LUT', '1') == '1':
+        # palette source: the target image plus a strip of the painted island (both in the locked style)
+        t1 = Image.open(os.path.join(ROOT, 'docs/style/target_style.png')).convert('RGB')
+        t2 = Image.open('/tmp/ground0.png').convert('RGB').crop((3600, 3300, 5400, 4500)).resize((900, 600))
+        src_ = Image.new('RGB', (t1.width + t2.width, max(t1.height, t2.height))); src_.paste(t1, (0, 0)); src_.paste(t2, (t1.width, 0))
+        tq = src_.quantize(colors=int(os.environ.get('LUTN', '192')), method=Image.Quantize.MEDIANCUT)
+        pal = np.array(tq.getpalette()[:int(os.environ.get('LUTN', '192')) * 3], np.float32).reshape(-1, 3)
+        g = (np.arange(32) * 255 / 31).astype(np.float32)
+        R_, G_, B_ = np.meshgrid(g, g, g, indexing='ij'); q = np.stack([R_, G_, B_], -1).reshape(-1, 3)
+        def lin(c): return (c / 255) ** 2.2
+        wts = np.array([0.3, 0.59, 0.11])
+        d = (((lin(q)[:, None, :] - lin(pal)[None, :, :]) ** 2) * wts).sum(-1)
+        lut = pal[d.argmin(1)].reshape(32, 32, 32, 3)
+        a_ = np.array(final, np.float32); idx = np.clip(np.round(a_ / 255 * 31), 0, 31).astype(int)
+        mapped = lut[idx[..., 0], idx[..., 1], idx[..., 2]]
+        k = float(os.environ.get('LUTMIX', '0.65'))
+        final = Image.fromarray(np.clip(mapped * k + a_ * (1 - k), 0, 255).astype(np.uint8))
+    final.save(out)
     print(out, base.size)
 
 

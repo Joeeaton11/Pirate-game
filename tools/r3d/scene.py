@@ -93,7 +93,7 @@ def house():
     W2, D = 8.0, 14.0        # half width, depth
     J = 0.6                  # upper floor jetty
     m.box(-W2, W2, -D, 0, 0, 1.2, STONE)                         # footing
-    PLASTER_ = 40 if os.environ.get('TEXSAMPLE') else PLASTER
+    PLASTER_ = PLASTER
     m.box(-W2 + 0.2, W2 - 0.2, -D, -0.2, 1.2, 8.0, PLASTER_)      # ground floor
     m.box(-W2, W2, -D, J, 8.0, 15.0, PLASTER_)                    # upper floor (jettied)
     # timber frame
@@ -159,6 +159,68 @@ def house():
     crate(m, 5.6, 2.4, 2.2); crate(m, 5.9, 2.1, 1.6, 1.98)
     barrel(m, -7.4, 1.6, 1.1, 2.3)
     crate(m, -0.2, 3.0, 1.8)
+    return m
+
+
+
+def kit_house(seed, width=20.0, depth=10.0, floors=2, roof='side', shutter=4, door=5, plaster=None, chimney=-5.0, awning=False, props=True):
+    """kitbashed house: the same parts kit (walls, timber bands, windows, door, roof, chimney, props) in new combinations"""
+    m = Mesh(); rnd = np.random.default_rng(seed)
+    W2, D = width / 2, depth
+    PL = plaster if plaster is not None else PLASTER
+    fh = 6.8; top = 1.2 + fh * floors
+    m.box(-W2, W2, -D, 0, 0, 1.2, STONE)
+    m.box(-W2 + 0.15, W2 - 0.15, -D, -0.15, 1.2, top, PL)
+    for f in range(1, floors):  # timber floor bands
+        z = 1.2 + fh * f; m.box(-W2, W2, -0.25, 0.1, z - 0.35, z + 0.3, TIMBER)
+    m.box(-W2, W2, -0.25, 0.1, top - 0.35, top, TIMBER)
+    for x in (-W2, W2 - 0.6): m.box(x, x + 0.6, -0.3, 0.05, 1.2, top, TIMBER)   # corner posts
+    nwin = max(2, int(width // 6))
+    xs_ = np.linspace(-W2 + width / (2 * nwin), W2 - width / (2 * nwin), nwin)
+    for f in range(1, floors):
+        for x in xs_: window(m, float(x), 1.2 + fh * f + 1.7, 2.2, 2.9, -0.15 + 0.12, shutters=True)
+    # shutters recoloured by swapping the shutter material on the last few boxes
+    if shutter != 4:
+        m.tris = [(a, b, c, (shutter if mat == 4 else mat), p) for (a, b, c, mat, p) in m.tris]
+    dx = float(rnd.choice([-1, 1])) * (W2 * 0.35)
+    m.box(dx - 2.0, dx + 2.0, -0.15, 0.0, 1.2, 6.6, TIMBER)
+    m.quad((dx - 1.6, 0.01, 6.2), (dx + 1.6, 0.01, 6.2), (dx + 1.6, 0.01, 1.2), (dx - 1.6, 0.01, 1.2), door, [(0, 0), (3, 0), (3, 5), (0, 5)])
+    m.box(dx - 2.2, dx + 2.2, 0, 0.9, 0.0, 0.6, STONE)
+    for x in xs_:
+        if abs(x - dx) > 3.5: window(m, float(x), 3.0, 2.2, 2.6, -0.03, shutters=True)
+    OV = 0.9
+    if roof == 'side':   # ridge runs left-right; the front slope faces the camera
+        R = top + depth * 0.55; ry = -D / 2
+        for yy0, yy1, sgn in ((ry, OV, 1), (ry, -D - OV, -1)):
+            ez = top - OV * (R - top) / (D / 2)
+            a, b = (-W2 - OV, yy1, ez), (W2 + OV, yy1, ez); c, d = (W2 + OV, ry, R), (-W2 - OV, ry, R)
+            L = math.hypot(yy1 - ry, R - ez)
+            m.quad(d, c, b, a, TILE, [(-W2 - OV, 0), (W2 + OV, 0), (W2 + OV, L), (-W2 - OV, L)])
+        m.box(-W2 - OV, W2 + OV, ry - 0.3, ry + 0.3, R - 0.1, R + 0.45, TILE)
+        m.quad((-W2 - OV, OV + 0.02, top - OV * (R - top) / (D / 2) + 0.05), (W2 + OV, OV + 0.02, top - OV * (R - top) / (D / 2) + 0.05),
+               (W2 + OV, OV + 0.02, top - OV * (R - top) / (D / 2) - 0.45), (-W2 - OV, OV + 0.02, top - OV * (R - top) / (D / 2) - 0.45), TIMBER)
+        cz0 = top; cy = ry - 1.5
+    else:                # front gable
+        R = top + W2 * 0.95
+        m.tri((-W2, 0.0, top), (W2, 0.0, top), (0, 0.0, R), PL, m.newpart(), uva=(-W2, -top), uvb=(W2, -top), uvc=(0, -R))
+        for sgn in (-1, 1):
+            ex = sgn * (W2 + OV); ez = top - OV * (R - top) / W2; L = math.hypot(ex, R - ez)
+            m.quad((0, 0.9, R), (ex, 0.9, ez), (ex, -D - OV, ez), (0, -D - OV, R), TILE, [(0.9, 0), (0.9, L), (-D - OV, L), (-D - OV, 0)])
+            m.quad((0, 0.95, R + 0.25), (ex, 0.95, ez + 0.25), (ex, 0.95, ez - 0.5), (0, 0.95, R - 0.5), TIMBER)
+        window(m, 0.0, top + 1.0, 1.4, 1.8, 0.02, shutters=False)
+        cz0 = top; cy = -D * 0.6
+    m.box(chimney - 1.0, chimney + 1.0, cy - 1.0, cy + 1.0, cz0, R + 2.4, STONE)
+    m.box(chimney - 1.2, chimney + 1.2, cy - 1.2, cy + 1.2, R + 2.4, R + 3.0, SILL)
+    if awning:
+        ax0 = -W2 + 0.6 if dx > 0 else 0.8; ax1 = ax0 + W2 - 1.4
+        m.quad((ax0, 0.1, 6.9), (ax1, 0.1, 6.9), (ax1, 2.6, 5.7), (ax0, 2.6, 5.7), AWNING, [(ax0, 0), (ax1, 0), (ax1, 1), (ax0, 1)])
+        m.quad((ax0, 2.6, 5.7), (ax1, 2.6, 5.7), (ax1, 2.65, 4.8), (ax0, 2.65, 4.8), 17, [(ax0, 0), (ax1, 0), (ax1, 1), (ax0, 1)])
+    if props:
+        for k in range(int(rnd.integers(1, 4))):
+            px = float(rnd.uniform(-W2 + 1.5, W2 - 2.5))
+            if abs(px - dx) < 3: continue
+            if rnd.random() < 0.5: crate(m, px, 1.9, float(rnd.uniform(1.4, 2.0)))
+            else: barrel(m, px, 1.4, 1.0, 2.1)
     return m
 
 
@@ -266,6 +328,45 @@ def cyl(m, a, b, ra, rb, mat, sides=7):
         m.tri(tuple(A), tuple(C), tuple(D), mat, q, tuple(n0), tuple(n1), tuple(n0), (k, a[2]), (k + 1, b[2]), (k, b[2]))
 
 
+def lsystem_tree(seed=1, iters=3):
+    """L-system tree: rewrite A -> F[+A][-A](/A), interpret with a 3D turtle; roots flare at the base, leaf clumps on the tips"""
+    m = Mesh(); rnd = np.random.default_rng(seed)
+    s_ = 'RA'
+    for _ in range(iters):
+        out = []
+        for ch in s_:
+            if ch == 'A': out.append(str(rnd.choice(['F[+A][-A]', 'F[+A][-A][/A]', 'F[+A]F[-A]', 'F[+A][-A][^A]'])))
+            elif ch == 'F': out.append('F' if rnd.random() < 0.6 else 'FF')
+            else: out.append(ch)
+        s_ = ''.join(out)
+    stack = []; pos = np.zeros(3); d = np.array([0.04, 0.0, 1.0]); d /= np.linalg.norm(d); L, r, depth = 2.3, 1.35, 0; tips = []
+    def turn(d, ang, tilt):
+        side = np.array([math.cos(ang), math.sin(ang), 0.0]); nd = d * math.cos(tilt) + side * math.sin(tilt)
+        nd[2] = abs(nd[2]) * 0.85 + 0.2; return nd / np.linalg.norm(nd)
+    yaw = rnd.uniform(0, 6.28)
+    for ch in s_:
+        if ch == 'R':     # root flare
+            for a in range(5):
+                an = a * 2 * math.pi / 5 + 0.3; cyl(m, pos + np.array([0, 0, 1.1]), pos + np.array([1.6 * math.cos(an), 1.6 * math.sin(an), -0.1]), r * 0.55, r * 0.2, 16, 5)
+        elif ch == 'F':
+            q = pos + d * L; cyl(m, pos, q, r, r * 0.86, 16); pos = q; r *= 0.86
+        elif ch == '[':
+            stack.append((pos.copy(), d.copy(), L, r, depth)); depth += 1; L *= 0.8
+        elif ch == ']':
+            if depth >= 2 or rnd.random() < 0.3:   # leaf clumps where a branch ends
+                tips.append(pos.copy())
+                for k in range(2):
+                    ico(m, pos + np.array([rnd.normal(0, 0.9), rnd.normal(0, 0.9), rnd.normal(0.4, 0.5)]), rnd.uniform(1.6, 2.1), 15, rnd)
+            pos, d, L, r, depth = stack.pop()
+        elif ch in '+-/^':
+            yaw += {'+': 2.1, '-': -2.1, '/': 4.2, '^': 1.0}[ch] + rnd.uniform(-0.4, 0.4)
+            d = turn(d, yaw, rnd.uniform(0.85, 1.25))
+    cen = np.mean(tips, axis=0) if tips else np.array([0, 0, 8.0])
+    for k in range(6):   # fill the crown around the centre of the branch tips
+        a = rnd.uniform(0, 2 * math.pi); ico(m, cen + np.array([2.0 * math.cos(a), 2.0 * math.sin(a), rnd.uniform(-0.6, 1.2)]), rnd.uniform(2.0, 2.6), 15, rnd)
+    return m
+
+
 def ftree(seed=1):
     """fractal tree: recursive branching trunk, leaf clumps at the branch tips"""
     m = Mesh(); rnd = np.random.default_rng(seed)
@@ -342,7 +443,9 @@ def to_sprite(prefix, out, quant=True):
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
         nid = np.roll(np.roll(idc, dy, 0), dx, 1); nz = np.roll(np.roll(zc, dy, 0), dx, 1); ns = np.roll(np.roll(solid, dy, 0), dx, 1)
         dark |= solid & ns & (nid != idc) & (nz > zc + 0.35)
-    out_rgb[dark] *= 0.42
+    def selout(c, k):
+        l = c.mean(-1, keepdims=True); return np.clip((l + (c - l) * 1.5) * k, 0, 255)
+    out_rgb[dark] = selout(out_rgb[dark], 0.45)
     # lit rim: pixels whose upper or left neighbour is farther / empty catch the sun
     rim = np.zeros((H2, W2), bool)
     for dy, dx in ((1, 0), (0, 1)):
@@ -364,7 +467,16 @@ def to_sprite(prefix, out, quant=True):
         out_rgb[chip] = np.minimum(255, out_rgb[chip] * 1.16 + 14)
         nick = near & solid & ~dark & ~edge & (hsh < 0.08)
         out_rgb[nick] *= 0.62
-    out_rgb[edge] = out_rgb[edge] * 0.28 + np.array([38, 22, 18]) * 0.72
+        # grime: rain streaks running down the plaster from dark ledges (sills, beams, frames)
+        lightw = solid & (out_rgb.mean(-1) > 150) & ~dark & ~edge
+        streak = np.zeros((H2, W2))
+        src_ = dark & ~np.roll(dark, -1, 0)
+        colh = ((np.arange(W2) * 2654435761) % 1000) / 1000.0
+        for k_ in range(1, 9):
+            streak = np.maximum(streak, np.roll(src_, k_, 0) * (1 - k_ / 9) * (colh[None, :] > 0.35))
+        gm_ = lightw & (streak > 0)
+        out_rgb[gm_] *= (1 - 0.16 * streak[gm_])[..., None]
+    out_rgb[edge] = selout(out_rgb[edge], 0.38) * 0.7 + np.array([30, 20, 22]) * 0.3
     lum = out_rgb.mean(-1, keepdims=True)
     out_rgb = np.clip(lum + (out_rgb - lum) * 1.18, 0, 255)  # a little more saturation
     if quant == 'own':
@@ -386,7 +498,10 @@ def to_sprite(prefix, out, quant=True):
 
 if __name__ == '__main__':
     kind, out = sys.argv[1], sys.argv[2]
-    m = {'house': house, 'palm': palm, 'ftree1': lambda: ftree(1), 'ftree2': lambda: ftree(5), 'ftree3': lambda: ftree(9), 'fbush1': lambda: fbush(1), 'fbush2': lambda: fbush(4), 'fbush3': lambda: fbush(7), 'boulder1': lambda: boulder(1), 'boulder2': lambda: boulder(2), 'boulder3': lambda: boulder(3)}[kind]()
+    m = {'house': house, 'palm': palm, 'ftree1': lambda: lsystem_tree(1), 'ftree2': lambda: lsystem_tree(5), 'ftree3': lambda: lsystem_tree(9), 'fbush1': lambda: fbush(1), 'fbush2': lambda: fbush(4), 'fbush3': lambda: fbush(7), 'boulder1': lambda: boulder(1), 'boulder2': lambda: boulder(2), 'boulder3': lambda: boulder(3),
+         'house_b': lambda: kit_house(2, 21, 10, 2, 'side', shutter=20, door=21, chimney=-6.5),
+         'house_c': lambda: kit_house(5, 13, 12, 1, 'front', shutter=4, door=21, plaster=22, chimney=3.0, awning=False),
+         'house_d': lambda: kit_house(9, 17, 11, 3, 'side', shutter=4, door=5, chimney=5.5, awning=True)}[kind]()
     if os.environ.get('TEXSAMPLE'): os.environ['R3D_TEX'] = house_textures()
     m.write('/tmp/r3d_' + kind + '.bin')
     subprocess.run([RASTER, '/tmp/r3d_' + kind + '.bin', str(6 * SS), '/tmp/r3d_' + kind], check=True)

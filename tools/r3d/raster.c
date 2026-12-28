@@ -58,7 +58,8 @@ static int shade_mat(int m, float u, float v, float *c) {
     float k = h2((int)ch, (int)row) * 0.22f - 0.05f;
     float bulge = 0.62f + 0.55f * sinf(3.14159f * s);         // round tile: lit crown, dark gutters
     float lip = t > 0.78f ? 0.5f : (t < 0.14f ? 1.2f : 1.f); // shadow under each overlap
-    c[0] = (0.66f - k) * bulge * lip; c[1] = (0.29f - k * 0.45f) * bulge * lip; c[2] = (0.2f - k * 0.3f) * bulge * lip;
+    c[0] = (0.6f - k) * bulge * lip; c[1] = (0.265f - k * 0.45f) * bulge * lip; c[2] = (0.2f - k * 0.3f) * bulge * lip;
+    { float l = (c[0] + c[1] + c[2]) / 3; for (int q = 0; q < 3; q++) c[q] = c[q] * 0.8f + l * 0.2f; c[0] *= 0.95f; }
     float mo = fbm(u * 0.5f + 3, v * 0.5f); if (mo > 0.6f) { float a = fminf(1, (mo - 0.6f) * 5); c[0] = c[0] * (1 - 0.35f * a) + 0.05f * a; c[1] = c[1] * (1 - 0.35f * a) + 0.12f * a; c[2] *= 1 - 0.4f * a; } // moss
     break; }
   case 3: { // window glass: dark teal with a pale glint in the top-left of each pane
@@ -108,6 +109,9 @@ static int shade_mat(int m, float u, float v, float *c) {
     float hl = -(dx + dy) * 0.6f; k *= 1.f + hl;            // lit upper-left of each chunk
     if (f2 - f1 < 0.09f) k *= 0.45f;                        // cracks
     c[0] = k * 0.95f; c[1] = k * 0.93f; c[2] = k * 0.98f;
+    { float sb = fr(v / 1.35f + 0.25f * fbm(u * 0.15f, 3.f)); int layer = (int)floorf(v / 1.35f + 0.25f * fbm(u * 0.15f, 3.f));   // strata
+      float lt = 0.9f + 0.2f * h2(layer, 91); c[0] *= lt; c[1] *= lt; c[2] *= lt * (0.97f + 0.06f * h2(layer, 92));
+      if (sb < 0.1f) { c[0] *= 0.55f; c[1] *= 0.55f; c[2] *= 0.6f; } else if (sb < 0.2f) { c[0] *= 1.12f; c[1] *= 1.12f; c[2] *= 1.1f; } }
     if (fbm(u * 0.4f, v * 0.4f) > 0.66f) { c[0] *= 0.8f; c[1] *= 1.05f; c[2] *= 0.7f; } // moss
     break; }
   case 32: { // waterfall: white water streaks falling
@@ -121,6 +125,9 @@ static int shade_mat(int m, float u, float v, float *c) {
     if (f2 - f1 < 0.12f) k *= 0.55f;
     c[0] = k * 1.0f; c[1] = k * 0.95f; c[2] = k * 0.86f; break; }
   case 34: return shade_mat(30, u, v, c);
+  case 20: { shade_mat(4, u, v, c); float l = (c[0] + c[1] + c[2]) / 3; c[0] = l * 0.55f; c[1] = l * 0.95f; c[2] = l * 1.45f; break; } // blue-painted shutters
+  case 21: { shade_mat(5, u, v, c); float l = (c[0] + c[1] + c[2]) / 3; c[0] = l * 0.6f; c[1] = l * 1.35f; c[2] = l * 0.8f; break; }  // green door
+  case 22: { shade_mat(0, u, v, c); c[0] *= 0.98f; c[1] *= 0.9f; c[2] *= 0.8f; break; } // ochre-washed plaster
   case 35: { float row = floorf(v / 0.75f), t = fr(v / 0.75f), sx = fr(u / 1.5f + 0.5f * fmodf(row, 2.f));
     float k = 0.55f + 0.14f * h2((int)floorf(u / 1.5f + 0.5f * fmodf(row, 2.f)), (int)row);
     if (t < 0.14f || sx < 0.06f) k *= 0.5f; else if (t < 0.3f) k *= 1.12f;
@@ -239,9 +246,12 @@ int main(int argc, char **argv) {
           int gx = (int)floorf(u * 1.7f), gy = (int)floorf(v * 1.7f); float lx = fr(u * 1.7f) - 0.5f, ly = fr(v * 1.7f) - 0.5f;
           if (h2(gx + 17, gy * 3) > 0.35f && lx * lx * 1.8f + ly * ly < 0.09f) idx += idx >= 2 ? 1 : -1; }
         if (getenv("R3D_LEAFZ") && P[2] < atof(getenv("R3D_LEAFZ"))) idx -= 1;   // lower, inner clumps sit in shade
+        int glow = ndl < -0.1f && (N[1] * PB + N[2] * PA) < 0.6f && h2(x / 2, y / 2) > 0.3f;  // translucency: thin leaves on the far rim glow
+        if (glow && idx < 2) idx = 2;
         if (idx < 0) idx = 0; if (idx > 4) idx = 4;
         zb[y * W + x] = z; uint8_t *o = rgba + 4 * (y * W + x);
         o[0] = RAMP[idx][0] * 255; o[1] = RAMP[idx][1] * 255; o[2] = RAMP[idx][2] * 255; o[3] = 255;
+        if (glow) { o[0] = fminf(255, o[0] * 1.35f + 18); o[1] = fminf(255, o[1] * 1.12f + 8); }
         if (t[i].mat == 18 && idx >= 1) { // small flower dots on the lit side
           int gx = (int)floorf(u * 2.4f), gy = (int)floorf(v * 2.4f);
           float hh = h2(gx * 3 + 11, gy * 5 + 7), fx = fr(u * 2.4f) - 0.5f, fy = fr(v * 2.4f) - 0.5f;
@@ -251,7 +261,7 @@ int main(int argc, char **argv) {
         id[y * W + x] = (uint32_t)(t[i].part + 1); continue;
       }
       float r = col[0] * (k + 0.05f * dif), g = col[1] * k, bb = col[2] * (k - 0.06f * dif + 0.04f * (1 - lit));
-      { float sh = 1.f - fminf(1.f, dif * 1.8f); r *= 1.f - 0.2f * sh; g *= 1.f - 0.07f * sh; bb *= 1.f + 0.14f * sh; }
+      { float sh = fmaxf(1.f - lit, fminf(1.f, fmaxf(0.f, -ndl * 2.f))); r *= 1.f - 0.2f * sh; g *= 1.f - 0.07f * sh; bb *= 1.f + 0.14f * sh; }
       zb[y * W + x] = z;
       uint8_t *o = rgba + 4 * (y * W + x);
       o[0] = fminf(255, r * 255); o[1] = fminf(255, g * 255); o[2] = fminf(255, fmaxf(0, bb) * 255); o[3] = 255;
