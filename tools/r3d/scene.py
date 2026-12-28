@@ -292,6 +292,15 @@ def ftree(seed=1):
     return m
 
 
+def fbush(seed=1):
+    """flowering shrub: a low mound of leaf clumps with flowers"""
+    m = Mesh(); rnd = np.random.default_rng(seed)
+    for k in range(7):
+        a = rnd.uniform(0, 2 * math.pi); d = rnd.uniform(0, 1.3)
+        ico(m, np.array([d * math.cos(a), d * math.sin(a), 1.0 + rnd.uniform(0, 0.9)]), rnd.uniform(0.9, 1.3), 18, rnd, sub=2)
+    return m
+
+
 def palette():
     t = Image.open(os.path.join(ROOT, 'docs/style/target_style.png')).convert('RGB')
     q = t.quantize(colors=96, method=Image.Quantize.MEDIANCUT)
@@ -367,7 +376,7 @@ def to_sprite(prefix, out, quant=True):
 
 if __name__ == '__main__':
     kind, out = sys.argv[1], sys.argv[2]
-    m = {'house': house, 'palm': palm, 'ftree1': lambda: ftree(1), 'ftree2': lambda: ftree(5), 'ftree3': lambda: ftree(9)}[kind]()
+    m = {'house': house, 'palm': palm, 'ftree1': lambda: ftree(1), 'ftree2': lambda: ftree(5), 'ftree3': lambda: ftree(9), 'fbush1': lambda: fbush(1), 'fbush2': lambda: fbush(4), 'fbush3': lambda: fbush(7)}[kind]()
     if os.environ.get('TEXSAMPLE'): os.environ['R3D_TEX'] = house_textures()
     m.write('/tmp/r3d_' + kind + '.bin')
     subprocess.run([RASTER, '/tmp/r3d_' + kind + '.bin', str(6 * SS), '/tmp/r3d_' + kind], check=True)

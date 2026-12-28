@@ -104,10 +104,10 @@ static int shade_mat(int m, float u, float v, float *c) {
     uint8_t *a = ALB + 3 * (ay * AW + ax); c[0] = a[0] / 255.f; c[1] = a[1] / 255.f; c[2] = a[2] / 255.f; break; }
   case 31: { // cliff rock: Voronoi fractured chunks in (x + y, height) so faces never stretch (triplanar-style)
     float f1, f2, dx, dy; int id; vor(u * 0.55f, v * 0.75f, &f1, &f2, &id, &dx, &dy);
-    float k = 0.42f + 0.16f * h2(id, 7);
+    float k = 0.3f + 0.14f * h2(id, 7);
     float hl = -(dx + dy) * 0.6f; k *= 1.f + hl;            // lit upper-left of each chunk
     if (f2 - f1 < 0.09f) k *= 0.45f;                        // cracks
-    c[0] = k * 0.98f; c[1] = k * 0.93f; c[2] = k * 0.9f;
+    c[0] = k * 0.95f; c[1] = k * 0.93f; c[2] = k * 0.98f;
     if (fbm(u * 0.4f, v * 0.4f) > 0.66f) { c[0] *= 0.8f; c[1] *= 1.05f; c[2] *= 0.7f; } // moss
     break; }
   case 32: { // waterfall: white water streaks falling
@@ -121,8 +121,13 @@ static int shade_mat(int m, float u, float v, float *c) {
     if (f2 - f1 < 0.12f) k *= 0.55f;
     c[0] = k * 1.0f; c[1] = k * 0.95f; c[2] = k * 0.86f; break; }
   case 34: return shade_mat(30, u, v, c);
+  case 35: { float row = floorf(v / 0.75f), t = fr(v / 0.75f), sx = fr(u / 1.5f + 0.5f * fmodf(row, 2.f));
+    float k = 0.55f + 0.14f * h2((int)floorf(u / 1.5f + 0.5f * fmodf(row, 2.f)), (int)row);
+    if (t < 0.14f || sx < 0.06f) k *= 0.5f; else if (t < 0.3f) k *= 1.12f;
+    c[0] = k * 0.98f; c[1] = k * 0.94f; c[2] = k * 0.86f; break; }
   case 17: { float fu = fr(u / 1.0f) * 2 - 1; if (v > 0.55f + 0.45f * sqrtf(fmaxf(0, 1 - fu * fu))) return 0;
     return shade_mat(7, u, 0.2f, c); } // albedo ground on stair risers (darkened later)
+  case 18: return shade_mat(15, u, v, c);
   case 15: { // leaf clumps: alpha-masked leaves, light tops, dark undersides
     float f = fbm(u * 2.2f, v * 2.2f);
     if (f < 0.12f) return 0;
@@ -185,7 +190,7 @@ int main(int argc, char **argv) {
       float px = x + 0.5f, py = y + 0.5f;
       float w0 = ((X[1] - px) * (Y[2] - py) - (X[2] - px) * (Y[1] - py)) / ar, w1 = ((X[2] - px) * (Y[0] - py) - (X[0] - px) * (Y[2] - py)) / ar, w2 = 1 - w0 - w1;
       if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-      if (t[i].mat == 9 || t[i].mat == 15 || t[i].mat == 17) { float c[3]; if (!shade_mat(t[i].mat, w0 * U[0] + w1 * U[1] + w2 * U[2], w0 * VV[0] + w1 * VV[1] + w2 * VV[2], c)) continue; }
+      if (t[i].mat == 9 || t[i].mat == 15 || t[i].mat == 17 || t[i].mat == 18) { float c[3]; if (!shade_mat(t[i].mat, w0 * U[0] + w1 * U[1] + w2 * U[2], w0 * VV[0] + w1 * VV[1] + w2 * VV[2], c)) continue; }
       float d = w0 * D[0] + w1 * D[1] + w2 * D[2]; if (d > sm[y * SW + x]) sm[y * SW + x] = d;
     }
   }
@@ -209,7 +214,7 @@ int main(int argc, char **argv) {
       float P[3], N[3];
       for (int k = 0; k < 3; k++) { P[k] = w0 * a->p[k] + w1 * b->p[k] + w2 * c->p[k]; N[k] = w0 * a->n[k] + w1 * b->n[k] + w2 * c->n[k]; }
       float nl = sqrtf(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]) + 1e-9f; for (int k = 0; k < 3; k++) N[k] /= nl;
-      if ((t[i].mat == 9 || t[i].mat == 15) && (PB * N[1] + PA * N[2]) < 0) for (int k = 0; k < 3; k++) N[k] = -N[k]; // two-sided fronds
+      if ((t[i].mat == 9 || t[i].mat == 15 || t[i].mat == 18) && (PB * N[1] + PA * N[2]) < 0) for (int k = 0; k < 3; k++) N[k] = -N[k]; // two-sided fronds
       if ((t[i].mat == 33 || t[i].mat == 34) && N[2] < 0.8f) { col[0] *= 0.55f; col[1] *= 0.55f; col[2] *= 0.6f; } // stair risers
       float ndl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
       // shadow lookup (3x3 soft)
@@ -225,13 +230,19 @@ int main(int argc, char **argv) {
       float sky = 0.66f + 0.1f * N[2];
       float k = (sky + 0.6f * dif) * ao;
       // warm light, cool shade
-      if (t[i].mat == 15) {
-        static const float RAMP[5][3] = {{0.11f, 0.27f, 0.12f}, {0.2f, 0.42f, 0.14f}, {0.33f, 0.58f, 0.16f}, {0.47f, 0.68f, 0.2f}, {0.66f, 0.8f, 0.3f}};
+      if (t[i].mat == 15 || t[i].mat == 18) {
+        static const float RAMP[5][3] = {{0.11f, 0.27f, 0.12f}, {0.2f, 0.42f, 0.14f}, {0.33f, 0.58f, 0.16f}, {0.42f, 0.62f, 0.19f}, {0.58f, 0.74f, 0.27f}};
         float f = fbm(u * 2.6f, v * 2.6f);
         int idx = (int)floorf((sky + 0.75f * dif) * 3.4f - 1.65f + (f - 0.5f) * 2.6f);
         if (idx < 0) idx = 0; if (idx > 4) idx = 4;
         zb[y * W + x] = z; uint8_t *o = rgba + 4 * (y * W + x);
         o[0] = RAMP[idx][0] * 255; o[1] = RAMP[idx][1] * 255; o[2] = RAMP[idx][2] * 255; o[3] = 255;
+        if (t[i].mat == 18 && idx >= 2) { // small flower dots on the lit side
+          int gx = (int)floorf(u * 2.4f), gy = (int)floorf(v * 2.4f);
+          float hh = h2(gx * 3 + 11, gy * 5 + 7), fx = fr(u * 2.4f) - 0.5f, fy = fr(v * 2.4f) - 0.5f;
+          static const uint8_t FL[3][3] = {{225, 50, 70}, {240, 120, 160}, {250, 240, 235}};
+          int cell = (int)(h2(gx, gy) * 2.99f);
+          if (hh > 0.45f && fx * fx + fy * fy < 0.06f) { o[0] = FL[cell][0]; o[1] = FL[cell][1]; o[2] = FL[cell][2]; } }
         id[y * W + x] = (uint32_t)(t[i].part + 1); continue;
       }
       float r = col[0] * (k + 0.05f * dif), g = col[1] * k, bb = col[2] * (k - 0.06f * dif + 0.04f * (1 - lit));

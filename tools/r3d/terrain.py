@@ -92,7 +92,7 @@ def base_height(x, y):
     t = (WY - y) / WY * 2.6 + 0.55 * (fbm(x * 0.045, y * 0.045, 3) - 0.5) + 0.12 * (fbm(x * 0.2, y * 0.2, 9) - 0.5)
     lvl = np.floor(t); fr = t - lvl
     step = np.clip((fr - 0.95) / 0.05, 0, 1); step = step * step * (3 - 2 * step)
-    h = 4.5 * (lvl + step) + 0.5 * fbm(x * 0.08, y * 0.08, 5)
+    h = 6.5 * (lvl + step) + 0.5 * fbm(x * 0.08, y * 0.08, 5)
     h -= 0.9 * np.clip(ridged(x * 0.05, y * 0.05, 11) - 0.82, 0, 1) * 6  # erosion gullies
     return h
 
@@ -180,8 +180,8 @@ def main(out):
     alb[pe] *= 0.62
     # water: depth absorption, caustics, flow streaks running downstream
     depth = np.clip(Wa - Ha, 0, 3)
-    shallow, deep = np.array([110, 215, 210]), np.array([22, 120, 150])
-    a = np.clip(depth / 0.9, 0, 1)[..., None]
+    shallow, deep = np.array([70, 210, 205]), np.array([12, 96, 132])
+    a = np.clip(depth / 0.7, 0, 1)[..., None]
     wcol = shallow * (1 - a) + deep * a
     _, RAa = polyline_dist(AX, AY, RIVER)            # flow map: along-stream / across-stream coordinates
     warp = 1.6 * fbm(AX * 0.15, AY * 0.15, 33)
@@ -189,6 +189,8 @@ def main(out):
     wcol += (np.abs(caus - 0.5) < 0.04)[..., None] * 60 * (1 - a * 0.6)
     flow = fbm(RAa * 0.22 + warp, RDa * 1.5, 41)     # streaks bend with the river
     wcol += (flow > 0.7)[..., None] * np.array([70, 50, 40])
+    subrock = (fbm(AX * 0.5, AY * 0.5, 141) > 0.7) & (depth > 0.4)
+    wcol[subrock] = wcol[subrock] * 0.55 + np.array([20, 40, 50]) * 0.45
     foam = (np.abs(RDa - RWa + 0.6) < 0.35 + 0.25 * fbm(AX * 0.8, AY * 0.8, 51))
     isw = Wa > Ha
     alb[isw] = wcol[isw]
@@ -228,6 +230,21 @@ def main(out):
             alb[py_ + 1, px_] = base_c * 0.6; alb[py_, px_] = col; alb[py_ - 1, px_] = col; alb[py_, px_ - 1] = col; alb[py_, px_ + 1] = col
         else:          # pebble
             alb[py_:py_ + 2, px_:px_ + 2] = (128, 124, 116); alb[py_, px_] = (175, 170, 160); alb[py_ + 2, px_:px_ + 2] = base_c * 0.6
+    FERN = ["..a.a..", ".abab.b", "abbbbba", ".abcba.", "..bcb..", "...c..."]
+    dens = np.clip((fbm(AX * 0.06, AY * 0.06, 131) - 0.35) / 0.25, 0, 1)
+    NF = [0]
+    under = poisson(lambda x, y: 0.95, 0.5, 0.5, WX - 0.5, WY - 0.5, rng, k=10, rmin=0.95)
+    for (dx_, dy_) in under:
+        px_, py_ = int(dx_ * PPU), int(dy_ * PPU)
+        if not (4 <= px_ < alb.shape[1] - 4 and 6 <= py_ < alb.shape[0] - 1) or not grassy[py_, px_]: continue
+        if rng.random() > 0.15 + 0.85 * dens[py_, px_]: continue
+        tone = rng.uniform(0.85, 1.1); NF[0] += 1
+        pal = {'a': np.array([88, 140, 52]) * tone, 'b': np.array([46, 96, 38]) * tone, 'c': np.array([28, 62, 30]) * tone}
+        flip = rng.random() < 0.5
+        for ry, row in enumerate(FERN):
+            for rx, ch in enumerate(row[::-1] if flip else row):
+                if ch != '.': alb[py_ - 5 + ry, px_ - 3 + rx] = pal[ch]
+    print('ferns', NF[0], len(under))
     alb = np.clip(alb, 0, 255).astype(np.uint8)
     open('/tmp/terr_alb.rgb', 'wb').write(alb.tobytes())
     open('/tmp/terr_alb.hdr', 'w').write(f'{alb.shape[1]} {alb.shape[0]} 0 0 {PPU}\n')
@@ -238,6 +255,7 @@ def main(out):
     Nx, Ny, Nz = -gxS, -gyS, np.ones_like(S); nl = np.sqrt(Nx ** 2 + Ny ** 2 + 1); Nx, Ny, Nz = Nx / nl, Ny / nl, Nz / nl
     part_ground, part_rock, part_fall, part_path = m.newpart(), m.newpart(), m.newpart(), m.newpart(); part_riser = m.newpart()
     onpath = (PD < PWID) & ~(RD < RW + 1.0)
+    nearpath = (PD < PWID + 3.0) & ~(RD < RW + 1.0)
     # displacement mapping: push steep (cliff) vertices out and sideways with noise so faces are jagged
     slopeS = np.hypot(gxS, gyS); wgt = np.clip((slopeS - 1.0) / 1.5, 0, 1) * ~iswater * ~onpath
     DY = wgt * 1.1 * (fbm(X * 0.6, S * 0.7, 111) - 0.4)
@@ -251,16 +269,17 @@ def main(out):
             wet = all(iswater[b, a] for a, b in q)
             path = any(onpath[b, a] for a, b in q)
             if wet and dz > 0.5: mat, part = 32, part_fall
+            elif dz > 0.75 and not path and any(nearpath[b, a] for a, b in q): mat, part = 35, part_rock
             elif dz > 0.75 and not path: mat, part = 31, part_rock
-            elif path: mat, part = (34, part_riser) if dz > 0.45 else (30, part_path)
+            elif path: mat, part = (35, part_riser) if dz > 0.45 else (30, part_path)
             else: mat, part = 30, part_ground
             P = [(xs[a] + DX[b, a], ys[b] + DY[b, a], S[b, a] + DZ[b, a]) for a, b in q]
             N = [(Nx[b, a], Ny[b, a], Nz[b, a]) for a, b in q]
             if mat in (30, 34): UV = [(xs[a], ys[b]) for a, b in q]
             elif mat == 32: UV = [(xs[a], -S[b, a]) for a, b in q]
-            elif mat == 31: UV = [(xs[a] + 0.5 * ys[b], -S[b, a]) for a, b in q]
+            elif mat in (31, 35): UV = [(xs[a] + 0.5 * ys[b], -S[b, a]) for a, b in q]
             else: UV = [(xs[a], ys[b] - S[b, a]) for a, b in q]
-            if mat == 31:   # faceted rock: flat face normals
+            if mat in (31, 35):   # faceted rock / masonry: flat face normals
                 m.tri(P[0], P[1], P[2], mat, part, uva=UV[0], uvb=UV[1], uvc=UV[2]); m.tri(P[0], P[2], P[3], mat, part, uva=UV[0], uvb=UV[2], uvc=UV[3])
             else:
                 m.tri(P[0], P[1], P[2], mat, part, N[0], N[1], N[2], UV[0], UV[1], UV[2])
@@ -315,7 +334,8 @@ def main(out):
         fringe |= rock & above & (k <= fr_len)
     src = np.roll(rgb, 2, 0)
     rgb[fringe] = src[fringe] * 0.72
-    lum = rgb.mean(-1, keepdims=True); rgb = np.clip(lum + (rgb - lum) * 1.1, 0, 255)
+    lum = rgb.mean(-1, keepdims=True); rgb = np.clip(lum + (rgb - lum) * 1.08, 0, 255)
+    rgb = 255 * (rgb / 255) ** 1.12 * np.array([0.9, 0.87, 0.9])   # deeper, slightly cooler, like the target
     base = Image.fromarray(rgb.astype(np.uint8)).convert('RGBA')
     # screen position of a world point
     def scr(wx, wy, wz): return ((wx - x0) * PPU, (PA * wy - PB * wz - y0) * PPU)
@@ -341,7 +361,8 @@ def main(out):
     palms = [(load(f'palm_{i}'), w) for i, w in ((0, 15), (1, 13.67), (2, 13), (3, 13), (4, 13), (5, 14), (6, 14), (7, 14))] + [(palm, 14.2)]
     broad = [(load(f'tree_{i}'), 16.33) for i in range(4)] + [(load(f'jungle_{i}'), 15.33) for i in range(4)]
     fract = [(Image.open(os.path.join(ROOT, f'assets/r3d_test/ftree{i}.png')), wv) for i, wv in ((1, 14.3), (2, 16.8), (3, 15.0))]
-    bush = Image.open(os.path.join(ROOT, 'assets/sprites/tortuga_town/v3/bush.png')).convert('RGBA')
+    fb = [Image.open(os.path.join(ROOT, f'assets/r3d_test/fbush{i}.png')) for i in (1, 2, 3)]
+    bush = fb[0]
     rock = load('rock_3'); stump = load('stump_0')
     HOUSE = [(s_[2], s_[3]) for s_ in sprites]
     def free(px, py, r):
@@ -360,8 +381,8 @@ def main(out):
         im, w = pool[int(rng.integers(len(pool)))]
         sprites.append((py, im, px, py, w * rng.uniform(0.9, 1.08))); placed.append((px, py))
     for px, py in poisson(lambda x, y: 3.4, 3, 7, WX - 3, WY - 1, rng, rmin=3.4):  # bushes and stumps
-        if rng.random() < 0.7 or not free(px, py, 3.0) or not flat_ok(px, py, 0.8): continue
-        im, w = (bush, rng.uniform(3.2, 4.6)) if rng.random() < 0.9 else (stump, 4)
+        if rng.random() < 0.45 or not free(px, py, 3.0) or not flat_ok(px, py, 0.8): continue
+        im, w = (fb[int(rng.integers(3))], rng.uniform(4.0, 5.5)) if rng.random() < 0.9 else (stump, 4)
         sprites.append((py, im, px, py, w)); placed.append((px, py))
     # boulders at the feet of the cliffs
     nb = 0
