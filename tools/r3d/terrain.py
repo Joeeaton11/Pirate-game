@@ -258,7 +258,7 @@ def main(out):
     alb[core] = cob[core]
     rut = core & (np.abs(PDa - 1.05) < 0.14) & (fbm(AX * 0.9, AY * 0.9, 161) > 0.35)
     alb[rut] *= 0.72
-    pud = core & (fbm(AX * 0.55, AY * 0.55, 171) > 0.74)
+    pud = core & (fbm(AX * 0.55, AY * 0.55, 171) > 0.8) & (slope < 0.25)   # puddles only on level ground
     alb[pud] = np.array([70, 105, 115]); alb[pud & (fbm(AX * 2, AY * 2, 172) > 0.62)] = np.array([150, 190, 195])
     tuft = (PDa > 1.6) & (PDa < 3.2) & (fbm(AX * 1.3, AY * 1.3, 84) > 0.68) & land
     alb[tuft] = grass[tuft]
@@ -300,14 +300,14 @@ def main(out):
         ok = isw[yy, xx]; alb[yy[ok], xx[ok]] = alb[yy[ok], xx[ok]] * 0.4 + np.array([200, 240, 240]) * 0.6
     for _, px_, py_ in POOLS:   # churned white water in the plunge pools
         dpool = np.hypot(AX - px_, AY - py_)
-        churn = isw & (dpool < 5.5) & (fbm(AX * 0.9, AY * 0.9, 91) > 0.48 + dpool * 0.06)
+        churn = isw & (np.abs(dpool - 2.4) < 0.7) & (fbm(AX * 1.6, AY * 1.6, 91) > 0.55)   # a ring of churned foam around the plunge
         alb[churn] = np.array([235, 250, 250])
     # lily pads in the calmer water
     gx_, gy_ = np.floor(AX / 2.2), np.floor(AY / 2.2)
     hsh = _hash(gx_.astype(np.int64), gy_.astype(np.int64), 5)
     cx_ = (gx_ + 0.3 + 0.4 * _hash(gx_.astype(np.int64), gy_.astype(np.int64), 6)) * 2.2
     cy_ = (gy_ + 0.3 + 0.4 * _hash(gx_.astype(np.int64), gy_.astype(np.int64), 7)) * 2.2
-    pad = isw & (hsh > 0.8) & (np.hypot(AX - cx_, AY - cy_) < 0.55) & (depth > 0.3) & (np.abs(RDa - RWa) > 1.0)
+    pad = isw & (hsh > 0.92) & all(np.hypot(AX - px__, AY - py__).min() > 0 for _, px__, py__ in POOLS) & (np.min([np.hypot(AX - px__, AY - py__) for _, px__, py__ in POOLS] + [np.full_like(AX, 99)], axis=0) > 8) & (np.hypot(AX - cx_, AY - cy_) < 0.55) & (depth > 0.3) & (np.abs(RDa - RWa) > 1.0)
     alb[pad] = np.array([70, 150, 60]); alb[pad & (AX - cx_ < -0.2)] = np.array([110, 185, 80])
     # cliff tops get a lit rim, cliff feet a dark band (soft AO)
     Hs = np.pad(Ha, ((0, 8), (0, 0)), mode='edge')
@@ -337,13 +337,13 @@ def main(out):
     FERN = ["..a.a..", ".abab.b", "abbbbba", ".abcba.", "..bcb..", "...c..."]
     dens = np.clip((fbm(AX * 0.06, AY * 0.06, 131) - 0.35) / 0.25, 0, 1)
     moistA = np.exp(-np.maximum(0, RDa - RWa) / 10.0)
-    dens = np.clip(np.maximum(dens, np.maximum(moistA * 0.9, foot[..., 0] * 2.2)), 0, 1)   # ferns: shade under cliffs, damp by the river
+    dens = np.clip(np.maximum(dens * 0.8, np.maximum(moistA * 0.45, foot[..., 0] * 1.6)), 0, 1)   # ferns: shade under cliffs, damp by the river
     NF = [0]
-    under = poisson(lambda x, y: 0.95, 0.5, 0.5, WX - 0.5, WY - 0.5, rng, k=10, rmin=0.95)
+    under = poisson(lambda x, y: 1.25, 0.5, 0.5, WX - 0.5, WY - 0.5, rng, k=10, rmin=1.25)
     for (dx_, dy_) in under:
         px_, py_ = int(dx_ * PPU), int(dy_ * PPU)
         if not (4 <= px_ < alb.shape[1] - 4 and 6 <= py_ < alb.shape[0] - 1) or not grassy[py_, px_]: continue
-        if rng.random() > 0.15 + 0.85 * dens[py_, px_]: continue
+        if rng.random() > 0.02 + 0.8 * dens[py_, px_] ** 1.5: continue   # open lawns stay clean; ferns gather in shade
         tone = rng.uniform(0.85, 1.1); NF[0] += 1
         pal = {'a': np.array([88, 140, 52]) * tone, 'b': np.array([46, 96, 38]) * tone, 'c': np.array([28, 62, 30]) * tone}
         flip = rng.random() < 0.5
@@ -545,6 +545,7 @@ def main(out):
             for _ in range(12):
                 px, py = gx + rng.normal(0, 2.8), gy + rng.normal(0, 2.2)
                 blocks_view = any(abs(px - cx) < hw + 6 and cy < py < cy + 27 for cx, cy, hw, dp, _, _ in PLOTS)   # keep tree crowns off the yards
+                blocks_view |= any(abs(px - fx) < 9 and fy - 12 < py < fy + 16 for _, fx, fy in POOLS)        # ...and off the waterfalls
                 if 3 < px < WX - 3 and 7 < py < WY - 1 and not blocks_view and free(px, py, 4.5) and flat_ok(px, py, 1.0, 1.4, 1.5):
                     pool = palms if rng.random() < 0.15 + 0.7 * mo else (fract if rng.random() < 0.55 else broad)
                     im, w = pool[int(rng.integers(len(pool)))]
@@ -623,7 +624,7 @@ def main(out):
     fy_, fx_ = np.nonzero(fall)
     if len(fy_):
         bp = base.load()
-        for _ in range(len(fy_) // 3):
+        for _ in range(len(fy_) // 9):
             i = int(rng.integers(len(fy_))); x = fx_[i] + int(rng.normal(0, 4)); y = fy_[i] + int(abs(rng.normal(0, 6))) + 2
             if 0 <= x < base.width and 0 <= y < base.height:
                 r_, g_, b_, a_ = bp[x, y]; k_ = rng.uniform(0.5, 0.9)
@@ -640,7 +641,7 @@ def main(out):
         W_ = max(1, round(w * PPU)); H_ = max(1, round(W_ * im.height / im.width))
         sx, sy = scr(wx, wy, ground_h(wx, wy))
         base.alpha_composite(im.resize((W_, H_), Image.NEAREST), (round(sx - W_ / 2), round(sy - H_)))
-    bx0, by0 = scr(1.5, 1.5, 14)[0], scr(1.5, 6.0, 14)[1]; bx1, by1 = scr(WX - 1.5, WY - 1.5, 0)
+    bx0, by0 = scr(1.5, 1.5, 14)[0], scr(1.5, 6.0, 14)[1]; bx1, by1 = scr(WX - 1.5, WY - 6.0, 0)
     final = base.crop((int(bx0), int(max(0, by0)), int(bx1), int(min(base.height, by1)))).convert('RGB')
     final.save(out.replace('.png', '_nolut.png'))
     # palette LUT: snap every colour to the target image's own palette (a 32-level 3D lookup table)

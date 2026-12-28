@@ -118,10 +118,13 @@ static int shade_mat(int m, float u, float v, float *c) {
       if (sb < 0.1f) { c[0] *= 0.55f; c[1] *= 0.55f; c[2] *= 0.6f; } else if (sb < 0.2f) { c[0] *= 1.12f; c[1] *= 1.12f; c[2] *= 1.1f; } }
     if (fbm(u * 0.4f, v * 0.4f) > 0.66f) { c[0] *= 0.8f; c[1] *= 1.05f; c[2] *= 0.7f; } // moss
     break; }
-  case 32: { // waterfall: white water streaks falling
-    float st = fbm(u * 3.f, v * 0.25f);
-    float k = 0.7f + 0.35f * st; c[0] = 0.75f * k; c[1] = 0.92f * k; c[2] = 0.98f * k;
-    if (st < 0.42f) { c[0] = 0.35f; c[1] = 0.72f; c[2] = 0.8f; }
+  case 32: { // waterfall: falling sheets - pale foam streaks over blue-green water, darker gaps, bright lip
+    float st = fbm(u * 2.6f, v * 0.22f + 4.f), st2 = fbm(u * 6.f, v * 0.5f);
+    float k = 0.55f + 0.5f * st;
+    c[0] = 0.55f * k; c[1] = 0.85f * k; c[2] = 0.9f * k;
+    if (st > 0.55f) { c[0] = 0.85f; c[1] = 0.95f; c[2] = 0.97f; }
+    if (st2 > 0.72f) { c[0] = 0.98f; c[1] = 1.0f; c[2] = 1.0f; }
+    if (st < 0.38f) { c[0] = 0.12f; c[1] = 0.45f; c[2] = 0.55f; }
     break; }
   case 33: { // cobbles: Voronoi stones in (x, y + height)
     float f1, f2, dx, dy; int id; vor(u * 1.1f, v * 1.4f, &f1, &f2, &id, &dx, &dy);
