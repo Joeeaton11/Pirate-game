@@ -56,9 +56,9 @@ import {
   resizeItem,
   saveEdits,
 } from '../blueprint/planEditing';
-import { BP_DOORS, BP_LAMPS, BP_SOLIDS, BP_MOLES } from '../blueprint/tortugaBlueprint.generated';
+import { BP_DOORS, BP_LAMPS, BP_SOLIDS, BP_MOLES, BP_TREES } from '../blueprint/tortugaBlueprint.generated';
 import { atCliff, districtAt, isShallow, PLAN_DOORS, PLAN_SOLIDS, surfaceAt } from '../blueprint/planGameplay';
-import { ArtSprites } from '../blueprint/ArtSprites';
+import { ArtSprites, treeTrunks } from '../blueprint/ArtSprites';
 import { ArtLife } from '../blueprint/ArtLife';
 import { ArtInspector } from '../blueprint/ArtInspector';
 import { footingAt, FullMap, NameBoards, SquareLife, Interact, lockedShortcutRects, nearestInteract, ShortcutSprites, Townsfolk, WeatherMood, rainAmount } from '../blueprint/ArtWorld';
@@ -256,6 +256,9 @@ const ZOOM = 7;
 // 2026-11-14: player shrunk 12 -> 8.5 native while ZOOM went 5 -> 7, so Scally stays ~60px on
 // screen but buildings/props render 1.4x larger around him (doors now taller than he is).
 const PLAYER_SIZE = 8.5 * ZOOM;
+/** World distance from the player's position (the centre of his sprite box) down to his boots: the v2
+ *  frame is 1.725x the box and his feet sit 4px above the bottom of its 128px canvas. Trees use it. */
+const PLAYER_FEET = 8.5 * 1.725 * (124 / 128 - 0.5);
 const BUILDING_SIZE = 44;
 // Cheeky follows Captain Scally on foot. Story-wise he's aboard the guarded Black Pearl until it's
 // captured (see showMonkeyOnDeck); CHEEKY_ALWAYS_FOLLOW skips that gate so he can be play-tested
@@ -555,6 +558,27 @@ const BLUEPRINT_SOLID_RECTS = (() => {
   // the town's houses, harbour water and walls are in BP_SOLIDS too, matched to what the Art town
   // draws; the old painted town's blocks no longer line up with it, so they are not used here
   return rects;
+})();
+/** Art mode walks the painted island: the same solids, except that the plan's own tree discs (where the plan
+ *  put trees, not where the art draws them) are swapped for the drawn trees' trunks. */
+const ART_SOLID_RECTS = (() => {
+  const o = ISLANDS.tortuga_cove.position;
+  const rects = BLUEPRINT_SOLID_RECTS;
+  // The plan's own tree discs sit where the plan put trees, not where the art draws them: drop those
+  // and make the drawn trees solid at their trunks instead (crowns are walkable, he passes behind them).
+  const planTrees: [number, number][] = [];
+  for (let i = 0; i < BP_TREES.length; i += 3) if (BP_TREES[i + 2] !== 3) planTrees.push([o.x + BP_TREES[i], o.y + BP_TREES[i + 1]]);
+  const inPlanTree = (r: { l: number; r: number; t: number; b: number }) =>
+    r.r - r.l <= 4 && r.b - r.t <= 4 && planTrees.some(([x, y]) => r.l >= x - 2 && r.r <= x + 2 && r.t >= y - 2 && r.b <= y + 2);
+  const kept = rects.filter((r) => !inPlanTree(r));
+  // trunk footprints, moved up by the boots offset because collision tests his position, not his feet;
+  // slideAroundRects pads every box by 1.5, so the box itself is that much smaller than the trunk
+  const PAD = 1.5;
+  for (const t of treeTrunks(o)) {
+    const hw = Math.max(0.15, t.hw - PAD);
+    kept.push({ l: t.x - hw, r: t.x + hw, t: t.y - PLAYER_FEET - 0.15, b: t.y - PLAYER_FEET + 0.15 });
+  }
+  return kept;
 })();
 /** Debug: add ?solids=1 to the web URL to see every collision box. */
 const SHOW_SOLIDS_DEBUG = typeof window !== 'undefined' && typeof window.location !== 'undefined' && /[?&]solids=1/.test(window.location.search ?? '');
@@ -2403,7 +2427,7 @@ export default function MapScreen({ navigation }: Props) {
         nextPosition = slideAroundRects(
           playerRef.current,
           nextPosition,
-          locked.length ? BLUEPRINT_SOLID_RECTS.concat(locked) : BLUEPRINT_SOLID_RECTS,
+          (planModeRef.current ? BLUEPRINT_SOLID_RECTS : ART_SOLID_RECTS).concat(locked),
           1.5
         );
       } else if (planModeRef.current && currentIsland && PLAN_SOLIDS[currentIsland.id]) {
@@ -4353,9 +4377,9 @@ export default function MapScreen({ navigation }: Props) {
               },
             ]}
           >
-            <ArtSprites origin={ISLANDS.tortuga_cove.position} cam={camCoarse} occludeFor={player} />
+            <ArtSprites origin={ISLANDS.tortuga_cove.position} cam={camCoarse} occludeFor={player} feetY={player.y + PLAYER_FEET} />
             {SHOW_SOLIDS_DEBUG &&
-              BLUEPRINT_SOLID_RECTS.filter((r) => Math.abs(r.l - cam.x) < 160 && Math.abs(r.t - cam.y) < 200).map((r, i) => (
+              ART_SOLID_RECTS.filter((r) => Math.abs(r.l - cam.x) < 160 && Math.abs(r.t - cam.y) < 200).map((r, i) => (
                 <View key={`sd${i}`} style={{ position: 'absolute', left: r.l, top: r.t, width: r.r - r.l, height: r.b - r.t, backgroundColor: 'rgba(255,0,0,0.35)' }} />
               ))}
           </View>
