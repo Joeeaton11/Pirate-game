@@ -2,9 +2,9 @@
 // [fraction of the sprite height from the bottom edge up to the trunk base, trunk centre x as a fraction
 //  of the width, trunk-base width as a fraction of the width]
 export const OBJ_FEET: Record<string, [number, number, number]> = {
-  dead_tree_0: [0.05, 0.5, 0.3039],
-  dead_tree_1: [0.05, 0.5, 0.3039],
-  dead_tree_2: [0.05, 0.5, 0.3039],
+  dead_tree_0: [0.03, 0.456, 0.1556],
+  dead_tree_1: [0.03, 0.463, 0.1370],
+  dead_tree_2: [0.03, 0.401, 0.1370],
   jungle_0: [0.2143, 0.4493, 0.2065],
   jungle_1: [0.2245, 0.4656, 0.1739],
   jungle_2: [0.2143, 0.5145, 0.163],

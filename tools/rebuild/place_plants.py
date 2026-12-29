@@ -13,7 +13,7 @@ for f in sorted(os.listdir(D)):
     if f.endswith('.png'):
         im = Image.open(os.path.join(D, f)); W_UNITS[f[:-4]] = (im.width / 18, im.height / im.width)
 KIND = {'path': ['hibiscus', 'white_bush', 'round_shrub', 'grass_tuft', 'round_shrub', 'hibiscus'],
-        'house': ['hibiscus', 'white_bush', 'aloe', 'agave', 'round_shrub', 'bougainvillea'],
+        'house': ['hibiscus', 'white_bush', 'aloe', 'agave', 'round_shrub', 'bougainvillea', 'window_box', 'flowerbed_round', 'flowerbed_long'],
         'water': ['fern_low', 'fern_tall', 'reeds', 'banana', 'reeds'],
         'edge': ['leafy_shrub', 'big_shrub', 'fern_tall', 'banana', 'boulder_small', 'boulder_mossy']}
 rng = np.random.default_rng(29)
