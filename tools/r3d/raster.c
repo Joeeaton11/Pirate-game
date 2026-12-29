@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static float PA = 0.5f, PB = 0.866f;
+static float PA = 0.5f, PB = 0.866f; static int UNLIT = 0;
 static int AW = 0, AH = 0; static float AOX, AOY, APPU; static uint8_t *ALB = 0;
 static float h2(int x, int y);
 static int NT = 0, TW[8], TH[8]; static float TP[8]; static uint8_t *TX[8];
@@ -174,6 +174,7 @@ int main(int argc, char **argv) {
         if (fscanf(g, "%d %d", &TW[NT], &TH[NT]) != 2) return 2; fclose(g);
         snprintf(fn2, sizeof fn2, "%s.rgb", tok); g = fopen(fn2, "rb"); TX[NT] = malloc(TW[NT] * TH[NT] * 3);
         if (fread(TX[NT], 3, TW[NT] * TH[NT], g) != (size_t)(TW[NT] * TH[NT])) return 2; fclose(g); TP[NT] = ppu; NT++; } } }
+  UNLIT = getenv("R3D_UNLIT") != 0;
   if (getenv("R3D_PA")) PA = atof(getenv("R3D_PA")); if (getenv("R3D_PB")) PB = atof(getenv("R3D_PB"));
   if (argc > 4) { char fn2[512]; snprintf(fn2, sizeof fn2, "%s.hdr", argv[4]); FILE *g = fopen(fn2, "r");
     if (fscanf(g, "%d %d %f %f %f", &AW, &AH, &AOX, &AOY, &APPU) != 5) return 1; fclose(g);
@@ -276,6 +277,7 @@ int main(int argc, char **argv) {
       }
       float r = col[0] * (k + 0.05f * dif), g = col[1] * k, bb = col[2] * (k - 0.06f * dif + 0.04f * (1 - lit));
       { float sh = fmaxf(1.f - lit, fminf(1.f, fmaxf(0.f, -ndl * 2.f))); r *= 1.f - 0.2f * sh; g *= 1.f - 0.07f * sh; bb *= 1.f + 0.14f * sh; }
+      if (UNLIT) { r = col[0]; g = col[1]; bb = col[2]; }   // albedo only: lighting comes from Blender
       zb[y * W + x] = z;
       uint8_t *o = rgba + 4 * (y * W + x);
       o[0] = fminf(255, r * 255); o[1] = fminf(255, g * 255); o[2] = fminf(255, fmaxf(0, bb) * 255); o[3] = 255;

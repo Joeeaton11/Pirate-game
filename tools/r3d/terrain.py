@@ -421,6 +421,26 @@ def main(out):
     m.write('/tmp/terr.bin')
     env = dict(os.environ, R3D_PA=str(PA), R3D_PB=str(PB), R3D_NOAO='1')
     subprocess.run(['/tmp/raster', '/tmp/terr.bin', str(PPU * SS), '/tmp/terr', '/tmp/terr_alb'], check=True, env=env)
+    if os.environ.get('BLENDER') == '1':   # Blender Cycles lighting (real GI, soft shadows, AO) on raster.c's albedo
+        subprocess.run(['/tmp/raster', '/tmp/terr.bin', str(PPU * SS), '/tmp/terr_u', '/tmp/terr_alb'], check=True, env=dict(env, R3D_UNLIT='1'))
+        lp = '/tmp/terr_light.png'
+        if not (os.environ.get('BL_REUSE') == '1' and os.path.exists(lp)):
+            subprocess.run([sys.executable, os.path.join(HERE, 'blender_light.py'), '/tmp/terr.bin', '/tmp/terr.hdr', lp, os.environ.get('BL_SPP', '32')], check=True, stdout=subprocess.DEVNULL)
+        Wd_, Hd_ = map(int, open('/tmp/terr.hdr').read().split()[:2])
+        lit = np.fromfile('/tmp/terr.rgba', np.uint8).reshape(Hd_, Wd_, 4).astype(np.float32)
+        alb = np.fromfile('/tmp/terr_u.rgba', np.uint8).reshape(Hd_, Wd_, 4).astype(np.float32)
+        Lt = np.array(Image.open(lp)).astype(np.float32) / 65535.0
+        Lt = np.where(Lt <= 0.04045, Lt / 12.92, ((Lt + 0.055) / 1.055) ** 2.4) * 2 ** 1.5   # undo sRGB and the exposure
+        own = np.all(lit[..., :3] == alb[..., :3], -1) | (alb[..., 3] == 0)   # leaf ramps light themselves
+        m = ~own & (alb[..., 3] > 0)
+        lum0 = Lt.mean(-1); sunny = m & (lum0 > np.percentile(lum0[m], 60))
+        Lt = Lt / np.median(Lt[sunny], 0)   # sunlit ground keeps its painted colour; only shade turns cool
+        blo = alb[..., :3] * Lt
+        blo *= np.median(lit[..., :3][m].mean(-1)) / max(1e-3, np.median(blo[m].mean(-1)))
+        lum = Lt.mean(-1); sh = np.clip(1 - (lum - np.percentile(lum[m], 8)) / max(1e-3, np.percentile(lum[m], 70) - np.percentile(lum[m], 8)), 0, 1)
+        blo *= np.stack([1 - 0.08 * sh, 1 - 0.02 * sh, 1 + 0.04 * sh], -1)
+        lit[..., :3] = np.where(own[..., None], lit[..., :3], np.clip(blo, 0, 255))
+        lit.astype(np.uint8).tofile('/tmp/terr.rgba')
     # ---------- to pixel art ----------
     Wd, Hd, x0, y0, Sc = open('/tmp/terr.hdr').read().split(); Wd, Hd = int(Wd), int(Hd); x0, y0 = float(x0), float(y0)
     rgba = np.fromfile('/tmp/terr.rgba', np.uint8).reshape(Hd, Wd, 4).astype(np.float32)
