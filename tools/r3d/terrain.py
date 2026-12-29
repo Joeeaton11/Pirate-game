@@ -511,7 +511,7 @@ def main(out):
     def objfile(name):
         mm = re.search(r"^  %s: \{ src: require\('\.\./\.\./([^']+)'\)" % name, src, re.M); return os.path.join(ROOT, mm.group(1))
     def load(n): return Image.open(os.path.join(ROOT, 'assets/recovered', n + '.png')).convert('RGBA')
-    palms = [(load(f'palm_{i}'), w) for i, w in ((0, 15), (1, 13.67), (2, 13), (3, 13), (4, 13), (5, 14), (6, 14), (7, 14))] + [(palm, 14.2)]
+    palms = [(load(f'palm_{i}'), w) for i, w in ((0, 15), (1, 13.67), (2, 13), (3, 13), (4, 13), (5, 14), (6, 14), (7, 14))]   # painted palms only
     broad = [(load(f'tree_{i}'), 16.33) for i in range(4)] + [(load(f'jungle_{i}'), 15.33) for i in range(4)]
     fract = [(Image.open(os.path.join(ROOT, f'assets/r3d_test/ftree{i}.png')), wv) for i, wv in ((1, 14.3), (2, 16.8), (3, 15.0))]
     fb = [Image.open(os.path.join(ROOT, f'assets/r3d_test/fbush{i}.png')) for i in (1, 2, 3)]
@@ -536,10 +536,10 @@ def main(out):
     # groves: Poisson-disk grove centres; each grove has a core of trees with graded sizes, a skirt of shrubs
     # and ferns around it, and flowers on its sunny (upper-left) side. Meadows stay open between groves.
     def grove_r(x, y):
-        d = np.clip((fbm(x * 0.04, y * 0.04, 121) - 0.35) / 0.3, 0, 1); return float(13.0 + 10.0 * (1 - d))
-    for gx, gy in poisson(grove_r, 4, 8, WX - 4, WY - 2, rng, rmin=13.0):
+        d = np.clip((fbm(x * 0.04, y * 0.04, 121) - 0.35) / 0.3, 0, 1); return float(10.0 + 8.0 * (1 - d))
+    for gx, gy in poisson(grove_r, 4, 8, WX - 4, WY - 2, rng, rmin=10.0):
         mo = moist_at(gx, gy)
-        ntree = int(rng.integers(1, 4)) + (1 if mo > 0.5 else 0)
+        ntree = int(rng.integers(2, 5)) + (1 if mo > 0.5 else 0)
         core = []
         for t_ in range(ntree):
             for _ in range(12):
@@ -547,7 +547,7 @@ def main(out):
                 blocks_view = any(abs(px - cx) < hw + 6 and cy < py < cy + 27 for cx, cy, hw, dp, _, _ in PLOTS)   # keep tree crowns off the yards
                 blocks_view |= any(abs(px - fx) < 9 and fy - 12 < py < fy + 16 for _, fx, fy in POOLS)        # ...and off the waterfalls
                 if 3 < px < WX - 3 and 7 < py < WY - 1 and not blocks_view and free(px, py, 4.5) and flat_ok(px, py, 1.0, 1.4, 1.5):
-                    pool = palms if rng.random() < 0.15 + 0.7 * mo else (fract if rng.random() < 0.55 else broad)
+                    pool = palms if rng.random() < 0.15 + 0.7 * mo else broad   # painted trees only (user prefers them to the coded ones)
                     im, w = pool[int(rng.integers(len(pool)))]
                     w *= (1.08 if t_ == 0 else rng.uniform(0.78, 0.95))           # one big tree, smaller ones around it
                     sprites.append((py, im, px, py, w)); placed.append((px, py)); core.append((px, py)); break
