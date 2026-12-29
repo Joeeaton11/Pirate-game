@@ -30,7 +30,9 @@ def table(ts, name):
 
 def items():
     out = []
-    for ts, name in (('artObjects.generated.ts', 'OBJ_SLOTS'), ('tortugaArtSlots.generated.ts', 'ART_SLOTS')):
+    tabs = [('artObjects.generated.ts', 'OBJ_SLOTS'), ('tortugaArtSlots.generated.ts', 'ART_SLOTS')]
+    if os.environ.get('NOPLANTS') != '1' and os.path.exists(os.path.join(ROOT, 'src/blueprint/artPlants.generated.ts')): tabs.append(('artPlants.generated.ts', 'PLANT_SLOTS'))
+    for ts, name in tabs:
         files, slots = table(ts, name)
         for a, x, y, w in slots:
             if a in files: out.append((y, a, x, w, os.path.join(ROOT, files[a]), name))

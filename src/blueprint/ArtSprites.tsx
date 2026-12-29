@@ -9,6 +9,7 @@ import { ART_ASSETS, ART_SLOTS } from './tortugaArtSlots.generated';
 import { OBJ_ASSETS, OBJ_SLOTS } from './artObjects.generated';
 import { useArtShowsCode } from './artLook';
 import { OBJ_FEET } from './artFeet.generated';
+import { PLANT_ASSETS, PLANT_SLOTS } from './artPlants.generated';
 
 /** Trees stand on their trunk: the point where the trunk meets the ground (the painted sprites have empty
  *  space under it), and a small footprint there. Only the trunk is solid; the crown can be walked under. */
@@ -31,11 +32,12 @@ const MARGIN_Y = 520;
 const OBJ_MARGIN_X = 160;
 const OBJ_MARGIN_Y = 200;
 
-const ASSETS = { ...ART_ASSETS, ...OBJ_ASSETS };
+const ASSETS: Record<string, { src: any; aspect: number; code?: any; codeAspect?: number }> = { ...ART_ASSETS, ...OBJ_ASSETS, ...PLANT_ASSETS };
 /** Buildings and objects in one back-to-front list: [asset, x, ground y, width, isObject]. */
 const SLOTS: [string, number, number, number, boolean][] = [
   ...ART_SLOTS.map(([a, x, y, w]) => [a, x, y, w, false] as [string, number, number, number, boolean]),
   ...OBJ_SLOTS.map(([a, x, y, w]) => [a, x, y, w, true] as [string, number, number, number, boolean]),
+  ...PLANT_SLOTS.map(([a, x, y, w]) => [a, x, y, w, true] as [string, number, number, number, boolean]),
 ].sort((p, q) => p[2] - q[2]);
 
 export const ArtSprites = React.memo(function ArtSprites({
