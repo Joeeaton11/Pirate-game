@@ -98,6 +98,7 @@ def base_height(x, y):
 
 
 EROS = {}
+TRACKS = []
 PLOTS = [(28.0, 30.0, 10, 15, 'house_3d_textured', 17.67), (104.0, 70.0, 8, 13, 'house_c', 14.83), (106.0, 21.5, 12, 12, 'house_b', 22.83)]
 
 
@@ -241,7 +242,8 @@ def main(out):
         alb[ym] = dirt[ym] * 0.9 + alb[ym] * 0.1
         j = int(np.argmin(np.hypot(cpts[:, 0] - cx, cpts[:, 1] - (cy + 7))))
         tr = [(cx, cy + 1.0), (cx, cy + 7.0), ((cx + cpts[j][0]) / 2, (cy + 7 + cpts[j][1]) / 2 + 1.0), tuple(cpts[j])]
-        td, _ = polyline_dist(AX, AY, smooth_curve(tr, 40))
+        TRACKS.append(smooth_curve(tr, 40))
+        td, _ = polyline_dist(AX, AY, TRACKS[-1])
         tm = dith(np.clip((1.1 + 0.35 * fbm(AX * 0.9, AY * 0.9, 192) - td) / 0.5, 0, 1)) & (Wa <= Ha)
         alb[tm] = dirt[tm] * 0.82
         YARDS.append((cx, cy, hw, dp))
@@ -518,9 +520,17 @@ def main(out):
     bush = fb[0]
     rock = load('rock_3'); stump = load('stump_0')
     bould = [Image.open(os.path.join(ROOT, f'assets/r3d_test/boulder{i}.png')) for i in (1, 2, 3)]
+    def base_ok(px, py):
+        """a trunk or plant base may not stand on the path, a door track, the bridge or in the water (crowns may overhang)"""
+        _, _, rd, rw, pd, pw, _ = build_height(np.array([px]), np.array([py]))
+        if pd[0] < pw + 1.6 or rd[0] < rw[0] + 0.8: return False
+        for tr_ in TRACKS:
+            if polyline_dist(np.array([px]), np.array([py]), tr_)[0][0] < 2.0: return False
+        if abs(px - bx) < 5 and abs(py - by) < 6: return False
+        return True
     def free(px, py, r):
+        if not base_ok(px, py): return False
         if any(abs(px - cx) < hw + 1.5 and cy - dp - 1 < py < cy + 18 for cx, cy, hw, dp, _, _ in PLOTS): return False
-        if abs(px - bx) < 9 and by - 8 < py < by + 18: return False
         return all(math.hypot(px - a, py - b) >= r for a, b in placed)
     # trees by Poisson disk: radius shrinks where a density field says "wood", grows in the meadows
     def tree_r(x, y):
@@ -636,11 +646,41 @@ def main(out):
         h_ = rng.uniform(-1, 1); l_ = rng.uniform(0.92, 1.08)
         rgb_ = rgb_ * l_ + np.array([h_ * 10, h_ * 4, -h_ * 6])
         a[..., :3] = np.clip(rgb_, 0, 255); return Image.fromarray(a.astype(np.uint8), 'RGBA')
+    # gameplay data: each tree/plant collides only at its base, and sorts by its base line, so a character
+    # standing north of the trunk is drawn behind the crown
+    import json
+    objs_out = []
+    TREE_IMS = {id(im_) for im_, _ in palms + broad}
+    for sy_, im, wx, wy, w in sprites:
+        if id(im) in TREE_IMS:
+            kind = 'palm' if any(im is p_ for p_, _ in palms) else 'tree'
+            objs_out.append(dict(kind=kind, x=round(wx, 2), y=round(wy, 2), sortY=round(wy, 2), solid=dict(rx=round(w * 0.07 + 0.5, 2), ry=0.7)))
+        elif w < 8 and im.width >= 20 and id(im) not in {id(v) for v in PR.values()}:
+            objs_out.append(dict(kind='plant', x=round(wx, 2), y=round(wy, 2), sortY=round(wy, 2), solid=dict(rx=round(w * 0.3, 2), ry=round(w * 0.15, 2))))
+    json.dump(objs_out, open(out.replace('.png', '_objects.json'), 'w'), indent=0)
+    DEMO = os.environ.get('WALKDEMO')
+    if DEMO:
+        sc = Image.open(os.path.join(ROOT, 'assets/sprites/scally/cheeky_walk_0.png')).convert('RGBA')
+        trees_ = [o for o in objs_out if o['kind'] == 'tree']
+        t0 = sorted(trees_, key=lambda o: abs(o['x'] - 40) + abs(o['y'] - 70))[0]
+        # one Scally just behind (north of) the trunk, one in front (south of) another tree
+        t1 = sorted(trees_, key=lambda o: abs(o['x'] - 20) + abs(o['y'] - 80))[0] if len(trees_) > 1 else t0
+        sprites.append((t0['y'] - 1.5, sc, t0['x'] + 0.8, t0['y'] - 1.5, 8.5))
+        sprites.append((t1['y'] + 2.5, sc, t1['x'] - 1.0, t1['y'] + 2.5, 8.5))
+    def foot(im):
+        """where the trunk/base actually touches the ground inside the sprite: lowest solid row and its centre"""
+        a = np.array(im.convert('RGBA'))[..., 3] > 128
+        rows = np.nonzero(a.sum(1) >= 3)[0]
+        if not len(rows): return im.height, im.width / 2
+        br = rows.max(); band = a[max(0, br - 6):br + 1]
+        xs_ = np.nonzero(band.any(0))[0]
+        return br + 1, (xs_.min() + xs_.max()) / 2
     for _, im, wx, wy, w in sorted(sprites, key=lambda s: s[0]):
         if w > 6 and w < 17: im = vary(im)
-        W_ = max(1, round(w * PPU)); H_ = max(1, round(W_ * im.height / im.width))
+        fr_, fx_ = foot(im) if w < 17 else (im.height, im.width / 2)   # houses keep their own anchor
+        W_ = max(1, round(w * PPU)); H_ = max(1, round(W_ * im.height / im.width)); k_ = W_ / im.width
         sx, sy = scr(wx, wy, ground_h(wx, wy))
-        base.alpha_composite(im.resize((W_, H_), Image.NEAREST), (round(sx - W_ / 2), round(sy - H_)))
+        base.alpha_composite(im.resize((W_, H_), Image.NEAREST), (round(sx - fx_ * k_), round(sy - fr_ * k_)))
     bx0, by0 = scr(1.5, 1.5, 14)[0], scr(1.5, 6.0, 14)[1]; bx1, by1 = scr(WX - 1.5, WY - 6.0, 0)
     final = base.crop((int(bx0), int(max(0, by0)), int(bx1), int(min(base.height, by1)))).convert('RGB')
     final.save(out.replace('.png', '_nolut.png'))
@@ -663,6 +703,15 @@ def main(out):
         k = float(os.environ.get('LUTMIX', '0.65'))
         final = Image.fromarray(np.clip(mapped * k + a_ * (1 - k), 0, 255).astype(np.uint8))
     final.save(out)
+    if DEMO:   # debug view: base collision ellipses and sort lines
+        dbg = final.convert('RGBA'); from PIL import ImageDraw as _ID; dd = _ID.Draw(dbg)
+        for o in objs_out:
+            sx, sy = scr(o['x'], o['y'], ground_h(o['x'], o['y'])); sx -= int(bx0); sy -= int(max(0, by0))
+            rx, ry = o['solid']['rx'] * PPU, o['solid']['ry'] * PPU
+            col = (255, 40, 40, 255) if o['kind'] != 'plant' else (255, 200, 40, 255)
+            dd.ellipse((sx - rx, sy - ry, sx + rx, sy + ry), outline=col)
+            if o['kind'] != 'plant': dd.line((sx - rx * 2.5, sy, sx + rx * 2.5, sy), fill=(60, 160, 255, 255))
+        dbg.convert('RGB').save(out.replace('.png', '_collision.png'))
     print(out, base.size)
 
 
