@@ -69,6 +69,7 @@ export const ArtSprites = React.memo(function ArtSprites({
         const useCode = code && !!a.code;
         const h = w * (useCode ? a.codeAspect ?? a.aspect : a.aspect);
         const foot = isObj ? OBJ_FEET[aid] : undefined;
+        let opacity = occludeFor && !foot ? 0.72 : 1;
         if (occludeFor) {
           const p = occludeFor;
           if (foot) {
@@ -76,6 +77,8 @@ export const ArtSprites = React.memo(function ArtSprites({
             const fy = feetY ?? p.y;
             const trunkY = wy - foot[0] * h;
             if (!(trunkY > fy && wy - h < fy && Math.abs(p.x - wx) < w / 2 + 2)) return null;
+            // he is well inside the crown: fade it a little so he never vanishes completely
+            if (Math.abs(p.x - wx) < w * 0.32 && p.y > wy - h + h * 0.12 && p.y < trunkY) opacity = 0.62;
           } else if (!(wy > p.y + 0.5 && wy - h < p.y + 4 && Math.abs(p.x - wx) < w / 2 + 2)) return null;
         }
         return (
@@ -83,7 +86,7 @@ export const ArtSprites = React.memo(function ArtSprites({
             key={i}
             source={useCode ? a.code : a.src}
             resizeMode="stretch"
-            style={{ position: 'absolute', left: wx - w / 2, top: wy - h, width: w, height: h, opacity: occludeFor && !foot ? 0.72 : 1 }}
+            style={{ position: 'absolute', left: wx - w / 2, top: wy - h, width: w, height: h, opacity }}
           />
         );
       })}
