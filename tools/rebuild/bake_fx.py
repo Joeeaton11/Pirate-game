@@ -7,6 +7,7 @@ Reads plan_tiles/tile_r_c.jpg (the clean painted ground) and writes plan_tiles/f
 import os, sys, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(__file__))
 os.environ['CODE'] = '0'; os.environ['PBR'] = '0'
+os.environ['NOPLANTS'] = '1'; os.environ['NOFENCES'] = '1'   # small plants and fences are re-placed often: no baked shadows for them
 import render as R
 from PIL import Image
 ROOT = R.ROOT; S = R.S; TW, TH = 1860, 1680; M = 360   # margin in px (60 units) so shadows cross tile edges

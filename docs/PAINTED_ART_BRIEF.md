@@ -41,7 +41,7 @@ trees.
 
 | Group | Reference images | Drop painted files here | How many |
 |---|---|---|---|
-| **Ground** (sea, beaches, grass, roads, cobbles, docks, cliffs, bushes, flowers) | `docs/art_reference/ground_reference.png` | `assets/art_painted/ground.png` | 1 image |
+| **Ground** (sea, beaches, grass, roads, cobbles, docks, cliffs — no plants) | `docs/art_reference/ground_reference.png` | `assets/art_painted/ground.png` | 1 image |
 | **Buildings** (each named building and every town house) | `docs/art_reference/buildings/<id>.png` | `assets/art_painted/buildings/<id>.png` | one per file, about 120 |
 | **Objects** (trees, palms, boulders, props, clutter, stalls, canopies, tents, cranes, name boards) | `docs/art_reference/obj/<id>.png` | `assets/art_painted/obj/<id>.png` | one per look, about 140 |
 | **Moving life** (animal, boat, flag and fire frames) | `docs/art_reference/life/<kind>_<frame>.png` | `assets/art_painted/life/<kind>_<frame>.png` | about 20 |
@@ -55,8 +55,8 @@ map. For example, `palm_2.png` restyles every palm that uses variant 2.
   1240:1120 (about 1.107:1), with the island centred as in the reference. Keep the coastline,
   roads, rivers, fields, docks and walls exactly where the reference has them. These positions
   carry gameplay, because you can't walk through cliffs, water or walls.
-- **Leave out buildings, trees and props.** They are drawn on top as their own sprites. Bushes,
-  flowers, grass detail, path wear and the sea are part of the ground.
+- **Leave out buildings, trees, props and ALL plants** (bushes, flowers, ferns, clumps). They are drawn on top as
+  their own painted sprites (user, 30 Dec 2026). Only plain grass texture, path wear and the sea are part of the ground.
 - **Resolution:** the code ground is 4,960 × 4,480 px. Most image tools stop at about 2,048 px.
   At that size one image gives about 1.6 px per unit, compared with 4 now, so it will look softer
   close up. Generate as large as the tool allows. The build scales the image to fit and cuts it into

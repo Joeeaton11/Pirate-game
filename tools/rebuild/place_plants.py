@@ -12,10 +12,10 @@ W_UNITS = {}
 for f in sorted(os.listdir(D)):
     if f.endswith('.png'):
         im = Image.open(os.path.join(D, f)); W_UNITS[f[:-4]] = (im.width / 18, im.height / im.width)
-KIND = {'path': ['hibiscus', 'white_bush', 'round_shrub', 'grass_tuft', 'round_shrub', 'hibiscus'],
-        'house': ['hibiscus', 'white_bush', 'aloe', 'agave', 'round_shrub', 'bougainvillea', 'window_box', 'flowerbed_round', 'flowerbed_long'],
+KIND = {'path': ['hibiscus', 'white_bush', 'round_shrub', 'round_shrub', 'hibiscus'],
+        'house': ['hibiscus', 'white_bush', 'round_shrub', 'bougainvillea', 'window_box', 'flowerbed_round', 'hibiscus'],
         'water': ['fern_low', 'fern_tall', 'reeds', 'banana', 'reeds'],
-        'edge': ['leafy_shrub', 'big_shrub', 'fern_tall', 'banana', 'boulder_small', 'boulder_mossy']}
+        'edge': ['leafy_shrub', 'big_shrub', 'fern_tall', 'banana', 'boulder_mossy']}
 rng = np.random.default_rng(29)
 full = np.asarray(Image.open('/tmp/rb/full.png').convert('RGB')).astype(np.int16)
 g0 = np.asarray(Image.open('/tmp/ground0.png').convert('RGB')).astype(np.int16)
@@ -33,15 +33,32 @@ H, W = green.shape
 taken = np.zeros((H // 8 + 1, W // 8 + 1), bool)
 slots = []
 
-def fits(x, y, name):
+def fits(x, y, name, overlap=0.04):
     wu, asp = W_UNITS[name]; pw = round(wu * S); ph = round(pw * asp)
     x0, y0 = x - pw // 2, y - ph
     if x0 < 0 or y0 < 0 or x0 + pw >= W: return False
-    if occ[y0:y + 1, x0:x0 + pw].mean() > 0.04: return False
+    if occ[y0:y + 1, x0:x0 + pw].mean() > overlap: return False
     box = full[max(0, y0 - 12):y + 13, max(0, x0 - 12):x0 + pw + 12]
     if ((box[..., 2] > 190) & (box[..., 1] > 190)).mean() > 0.02 or (box[..., 2] > box[..., 0] + 40).mean() > 0.05: return False   # falls, foam, water
     if not green[y, x0 + pw // 4] or not green[y, x0 + 3 * pw // 4]: return False
     return True
+
+# where a coded bush was painted out of the ground (tools/rebuild/bush_spots.json: x, foot y, area px),
+# every other spot gets a painted shrub of about the same size
+import json
+SP = os.path.join(os.path.dirname(__file__), 'bush_spots.json')
+WOOD = ['big_shrub', 'leafy_shrub', 'fern_tall', 'fern_low', 'banana', 'leafy_shrub', 'big_shrub', 'fern_tall', 'boulder_mossy']
+for i, sp in enumerate(json.load(open(SP)) if os.path.exists(SP) else []):
+    bx, by, area = sp[:3]; inwood = len(sp) > 3 and sp[3] == 1
+    if inwood: name = WOOD[int(rng.integers(len(WOOD)))]
+    else:
+        if i % 2: continue
+        name = 'big_shrub' if area > 2500 else ('leafy_shrub' if area > 1200 else str(rng.choice(['round_shrub', 'hibiscus', 'white_bush', 'fern_tall'])))
+    gx, gy = int((bx - X0) * S), int((by - Y0) * S)
+    if 0 <= gx < W and 0 <= gy < H and fits(gx, gy, name, 0.45 if inwood else 0.04):
+        wu, asp = W_UNITS[name]; pw = round(wu * S); ph = round(pw * asp)
+        occ[gy - ph // 2:gy + 1, gx - pw // 3:gx + pw // 3] = True   # only the plant's lower middle: woods may overlap
+        slots.append((f'pp_{name}', bx, by, round(wu, 2)))
 
 ys, xs = np.nonzero(green & ~occ & (dn >= 3))
 for i in rng.permutation(len(xs)):
