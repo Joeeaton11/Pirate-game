@@ -80,6 +80,21 @@ for a, x, y, w in bslots:
 def hits(x0, y0, x1, y1):
     return any(x0 < bx1 and x1 > bx0 and y0 < by1 and y1 > by0 for bx0, by0, bx1, by1 in BUILD)
 
+# plan roads: a fence never runs across one; where it would, the span is left open with a gate (rail) or pillars (stone)
+bp = open(os.path.join(ROOT, 'src/blueprint/tortugaBlueprint.generated.ts')).read()
+import json, cv2
+ROAD = np.zeros((1120 * 2, 1240 * 2), np.uint8)
+for m_ in re.finditer(r"\{ name: [^,]+, kind: '(\w+)', w: ([\d.]+), pts: (\[\[.*?\]\]) \}", bp):
+    pts = np.array(json.loads(m_.group(3)), np.float32)
+    cv2.polylines(ROAD, [((pts - [-620, -580]) * 2).astype(np.int32)], False, 1, max(2, int(float(m_.group(2)) * 2)))
+def on_road(x0, y0, x1, y1):
+    n = max(2, int(math.dist((x0, y0), (x1, y1)) * 2))
+    for i in range(n + 1):
+        x = x0 + (x1 - x0) * i / n; y = y0 + (y1 - y0) * i / n
+        cx, cy = int((x + 620) * 2), int((y + 580) * 2)
+        if 0 <= cx < ROAD.shape[1] and 0 <= cy < ROAD.shape[0] and ROAD[cy, cx]: return True
+    return False
+roadgaps = 0
 slots, solids, skipped = [], [], 0
 EW, NS = [], []      # placed runs, so a shared yard border drawn twice in the plan gets one fence
 RISE = {'rail': 3.6, 'hedge': 3.4, 'stone': 3.0}   # how far a fence stands up on screen
@@ -97,6 +112,13 @@ for style, P in STYLE_LINES.items():
                 key = span_h(st_, round((sp + POST[st_]) * 2) / 2)
                 w, h = CACHE[key][0] / U, CACHE[key][1] / U
                 if hits(sx0, y - h, sx1, y): skipped += 1; continue
+                if on_road(sx0, y, sx1, y):
+                    roadgaps += 1
+                    if style == 'rail': k2 = gate('rail_h'); slots.append((k2, round((sx0 + sx1) / 2, 2), round(y + 0.3, 2), round(min(sp, 10) + 1.0, 3)))
+                    elif style.startswith('stone'):
+                        k2 = gate('pillar'); pw_ = CACHE[k2][0] / U
+                        for px in (sx0, sx1): slots.append((k2, round(px, 2), round(y + 0.3, 2), round(pw_, 3)))
+                    continue
                 EW.append((y, sx0, sx1)); slots.append((key, round((sx0 + sx1) / 2, 2), round(y + 0.3, 2), round(w, 3)))
                 solids.append((round(sx0, 2), round(y - 0.35, 2), round(sx1, 2), round(y + 0.35, 2)))
         else:                                               # north-south
@@ -108,6 +130,10 @@ for style, P in STYLE_LINES.items():
                 key = span_v(style, round((sp + RISE[style]) * 2) / 2)
                 w = CACHE[key][0] / U
                 if hits(x - 1, sy0, x + 1, sy1): skipped += 1; continue
+                if on_road(x, sy0, x, sy1):
+                    roadgaps += 1
+                    if style == 'rail': k2 = gate('rail_v'); slots.append((k2, round(x, 2), round(sy1 + 0.3, 2), round(CACHE[k2][0] / U, 3)))
+                    continue
                 NS.append((x, sy0, sy1))
                 slots.append((key, round(x, 2), round(sy1 + 0.3, 2), round(w, 3)))
                 solids.append((round(x - 0.4, 2), round(sy0, 2), round(x + 0.4, 2), round(sy1, 2)))
@@ -151,4 +177,4 @@ out.append('export const FENCE_SLOTS: [string, number, number, number][] = [' + 
 out.append('/** Where the player bumps into a fence, as [left, top, right, bottom] in plan units (feet line); gates are open. */')
 out.append('export const FENCE_SOLIDS: [number, number, number, number][] = [' + ', '.join(f'[{a}, {b}, {c}, {d}]' for a, b, c, d in solids) + '];')
 open(os.path.join(ROOT, 'src/blueprint/artFences.generated.ts'), 'w').write('\n'.join(out) + '\n')
-print(len(slots), 'slots', len(solids), 'solids', len(CACHE), 'images', skipped, 'spans skipped (buildings or doubled lines)')
+print(roadgaps, 'spans left open where a road crosses;', len(slots), 'slots', len(solids), 'solids', len(CACHE), 'images', skipped, 'spans skipped (buildings or doubled lines)')
