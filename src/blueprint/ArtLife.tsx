@@ -9,13 +9,18 @@ import { Image, View } from 'react-native';
 import { LIFE_CRITTERS, LIFE_SHORE, LIFE_SPARKLES, LIFE_SPRITES } from './artLife.generated';
 import { ART_CHIMNEYS } from './tortugaArtSlots.generated';
 import { useArtShowsCode } from './artLook';
+import { ANIMALS, ANIMAL_EXTRA } from './artAnimals.generated';
+
+const CRITTERS: [string, number, number][] = [...LIFE_CRITTERS, ...ANIMAL_EXTRA];
+/** How far each painted animal strolls back and forth (world units). */
+const RANGE: Record<string, number> = { chicken: 3, goat: 4.5, pig: 4, crab: 3, monkey: 7 };
 
 const FOAM = require('../../assets/sprites/plan_art/fx/foam.png');
 const SPARKLE = require('../../assets/sprites/plan_art/fx/sparkle.png');
 const MX = 300;
 const MY = 420;
 const TICK_MS = 120;
-const FLEE = new Set(['gull', 'crow', 'crab', 'chicken', 'parrot']);
+const FLEE = new Set(['gull', 'crow', 'crab', 'chicken', 'parrot', 'monkey']);
 
 function hash(i: number) {
   const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
@@ -74,8 +79,62 @@ export const ArtLife = React.memo(function ArtLife({
     out.push(<Image key={`s${i}`} source={SPARKLE} resizeMode="stretch" style={{ position: 'absolute', left: wx - sz / 2, top: wy - sz / 2, width: sz, height: sz, opacity: a * 0.9 }} />);
   }
   // critters, boats, flags, fires
-  for (let i = 0; i < LIFE_CRITTERS.length; i++) {
-    const [kind, x, y] = LIFE_CRITTERS[i];
+  for (let i = 0; i < CRITTERS.length; i++) {
+    const [kind, x, y] = CRITTERS[i];
+    const pa = !showCode ? ANIMALS[kind] : undefined;
+    if (pa) {
+      // painted animal: stroll one way, stop and peck/graze/sniff/look about, stroll back, stop again
+      let wx = ox + x;
+      let wy = oy + y;
+      if (!near(wx, wy)) continue;
+      const h = hash(i);
+      let f = pa.idle[0];
+      let flip = h > 0.5;
+      let opacity = 1;
+      if (pa.walk.length) {
+        const P = 9 + h * 8;
+        const walkT = P * 0.42;
+        const tt = t + h * P * 3;
+        const leg = Math.floor(tt / P);
+        const u = tt - leg * P;
+        const dir = leg % 2 === 0 ? 1 : -1;
+        const R = RANGE[kind] ?? 3;
+        const prog = Math.min(1, u / walkT);
+        wx += dir * (prog - 0.5) * R;
+        wy += Math.sin(tt * 0.13 + h * 9) * 0.6;
+        flip = dir < 0;
+        if (u < walkT) f = pa.walk[Math.floor(t * (kind === 'crab' ? 9 : 6) + h * 4) % pa.walk.length];
+        else f = pa.idle[Math.floor((u - walkT) / (kind === 'chicken' ? 0.7 : 1.3)) % pa.idle.length];
+      } else {
+        f = pa.idle[Math.floor((t + h * 11) / 1.6) % pa.idle.length];
+      }
+      if (FLEE.has(kind) && player) {
+        const ddx = wx - player.x;
+        const ddy = wy - player.y;
+        const d = Math.hypot(ddx, ddy);
+        if (!scared.current[i] && d < 9) scared.current[i] = { at: t, dx: ddx / (d || 1), dy: ddy / (d || 1) };
+        const sc = scared.current[i];
+        if (sc) {
+          const age = t - sc.at;
+          if (age > 9 && d > 20) delete scared.current[i];
+          else {
+            const flies = kind === 'parrot';
+            const run = Math.min(age, 2.5) * (flies ? 18 : 7);
+            wx += sc.dx * run;
+            wy += sc.dy * run - (flies ? run * 0.8 : 0);
+            opacity = Math.max(0, 1 - age / (flies ? 2 : 1.4));
+            flip = sc.dx < 0;
+            f = flies ? pa.fly[Math.floor(t * 10) % pa.fly.length] : pa.walk.length ? pa.walk[Math.floor(t * 12) % pa.walk.length] : f;
+            if (opacity <= 0) continue;
+          }
+        }
+      }
+      out.push(
+        <Image key={`a${i}`} source={f.src} resizeMode="stretch"
+          style={{ position: 'absolute', left: wx - f.w / 2, top: wy - f.h, width: f.w, height: f.h, opacity, transform: flip ? [{ scaleX: -1 }] : [] }} />,
+      );
+      continue;
+    }
     const sp = LIFE_SPRITES[kind];
     if (!sp) continue;
     let wx = ox + x;
