@@ -24,8 +24,9 @@ def img(n): return Image.open(F + n + '.png').convert('RGBA')
 # per style: E/W piece (left cap px, texture px range, right cap px), N/S piece (top cap, texture, bottom cap)
 KIT = {'rail': (img('rail_h'), 30, (33, 114), 30, img('rail_v'), 24, (103, 206), 12),
        'hedge': (img('hedge_h_0'), 36, (60, 170), 36, img('hedge_v'), 24, (40, 120), 24),
-       'stone': (img('stone_h'), 30, (60, 200), 30, img('stone_v'), 20, (30, 150), 15)}
-POST = {'rail': 1.5, 'hedge': 0.0, 'stone': 0.0}      # E/W spans overlap by one post so joints share it
+       'stone': (img('stone_h'), 30, (2, 58), 0, img('stone_v'), 20, (30, 150), 15),       # solid wall: the full-height left part, repeated
+       'stonec': (img('stone_h'), 30, (60, 200), 30, img('stone_v'), 20, (30, 150), 15)}   # the crumbled section, used now and then
+POST = {'rail': 1.5, 'hedge': 0.0, 'stone': 0.0, 'stonec': 0.0}      # E/W spans overlap by one post so joints share it
 
 def tile(tex, n, axis):
     reps = math.ceil(n / tex.size[axis]) + 1
@@ -43,7 +44,7 @@ def span_h(style, length):
         out = Image.new('RGBA', (cl + mid + cr, im.height))
         out.paste(im.crop((0, 0, cl, im.height)), (0, 0))
         out.paste(tile(im.crop((ta, 0, tb, im.height)), mid, 0), (cl, 0))
-        out.paste(im.crop((im.width - cr, 0, im.width, im.height)), (cl + mid, 0))
+        if cr: out.paste(im.crop((im.width - cr, 0, im.width, im.height)), (cl + mid, 0))
         out.save(G + key + '.png'); CACHE[key] = out.size
     return key
 
@@ -91,7 +92,9 @@ for style, P in STYLE_LINES.items():
             for k in range(n):
                 sx0 = x0 + k * sp; sx1 = sx0 + sp
                 if any(abs(y - oy) < 2.5 and min(sx1, ox1) - max(sx0, ox0) > 0.5 * sp for oy, ox0, ox1 in EW): skipped += 1; continue
-                key = span_h(style, round((sp + POST[style]) * 2) / 2)
+                st_ = style
+                if style == 'stone' and (int(abs(sx0 * 7 + y * 13)) % 7 == 3): st_ = 'stonec'   # one span in about seven is crumbled
+                key = span_h(st_, round((sp + POST[st_]) * 2) / 2)
                 w, h = CACHE[key][0] / U, CACHE[key][1] / U
                 if hits(sx0, y - h, sx1, y): skipped += 1; continue
                 EW.append((y, sx0, sx1)); slots.append((key, round((sx0 + sx1) / 2, 2), round(y + 0.3, 2), round(w, 3)))
