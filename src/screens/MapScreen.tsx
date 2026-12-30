@@ -58,7 +58,7 @@ import {
 } from '../blueprint/planEditing';
 import { BP_DOORS, BP_LAMPS, BP_SOLIDS, BP_MOLES, BP_TREES } from '../blueprint/tortugaBlueprint.generated';
 import { atCliff, districtAt, isShallow, PLAN_DOORS, PLAN_SOLIDS, surfaceAt } from '../blueprint/planGameplay';
-import { ArtSprites, treeTrunks } from '../blueprint/ArtSprites';
+import { ArtSprites, treeTrunks, fenceRects } from '../blueprint/ArtSprites';
 import { ArtLife } from '../blueprint/ArtLife';
 import { ArtInspector } from '../blueprint/ArtInspector';
 import { footingAt, FullMap, NameBoards, SquareLife, Interact, lockedShortcutRects, nearestInteract, ShortcutSprites, Townsfolk, WeatherMood, rainAmount } from '../blueprint/ArtWorld';
@@ -577,6 +577,13 @@ const ART_SOLID_RECTS = (() => {
   for (const t of treeTrunks(o)) {
     const hw = Math.max(0.15, t.hw - PAD);
     kept.push({ l: t.x - hw, r: t.x + hw, t: t.y - PLAYER_FEET - 0.15, b: t.y - PLAYER_FEET + 0.15 });
+  }
+  // fences, hedges and walls: thin lines along their feet, shortened by the pad at each end so gates stay open
+  for (const f of fenceRects(o)) {
+    const ew = f.r - f.l > f.b - f.t;
+    const cx = (f.l + f.r) / 2, cy = (f.t + f.b) / 2 - PLAYER_FEET;
+    if (ew) kept.push({ l: f.l + PAD, r: Math.max(f.l + PAD, f.r - PAD), t: cy - 0.1, b: cy + 0.1 });
+    else kept.push({ l: cx - 0.1, r: cx + 0.1, t: f.t - PLAYER_FEET + PAD, b: Math.max(f.t + PAD, f.b - PAD) - PLAYER_FEET });
   }
   return kept;
 })();

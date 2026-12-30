@@ -10,6 +10,7 @@ import { OBJ_ASSETS, OBJ_SLOTS } from './artObjects.generated';
 import { useArtShowsCode } from './artLook';
 import { OBJ_FEET } from './artFeet.generated';
 import { PLANT_ASSETS, PLANT_SLOTS } from './artPlants.generated';
+import { FENCE_ASSETS, FENCE_SLOTS, FENCE_SOLIDS } from './artFences.generated';
 
 /** Trees stand on their trunk: the point where the trunk meets the ground (the painted sprites have empty
  *  space under it), and a small footprint there. Only the trunk is solid; the crown can be walked under. */
@@ -26,18 +27,24 @@ export function treeTrunks(origin: { x: number; y: number }): Trunk[] {
   return out;
 }
 
+/** The painted fences, hedges and walls the player bumps into, as feet-line boxes (gates are left open). */
+export function fenceRects(origin: { x: number; y: number }): { l: number; t: number; r: number; b: number }[] {
+  return FENCE_SOLIDS.map(([l, t, r, b]) => ({ l: origin.x + l, t: origin.y + t, r: origin.x + r, b: origin.y + b }));
+}
+
 const MARGIN_X = 420;
 const MARGIN_Y = 520;
 // trees, rocks and props are many and small: mount only those within reach of the (coarse) camera
 const OBJ_MARGIN_X = 160;
 const OBJ_MARGIN_Y = 200;
 
-const ASSETS: Record<string, { src: any; aspect: number; code?: any; codeAspect?: number }> = { ...ART_ASSETS, ...OBJ_ASSETS, ...PLANT_ASSETS };
+const ASSETS: Record<string, { src: any; aspect: number; code?: any; codeAspect?: number }> = { ...ART_ASSETS, ...OBJ_ASSETS, ...PLANT_ASSETS, ...FENCE_ASSETS };
 /** Buildings and objects in one back-to-front list: [asset, x, ground y, width, isObject]. */
 const SLOTS: [string, number, number, number, boolean][] = [
   ...ART_SLOTS.map(([a, x, y, w]) => [a, x, y, w, false] as [string, number, number, number, boolean]),
   ...OBJ_SLOTS.map(([a, x, y, w]) => [a, x, y, w, true] as [string, number, number, number, boolean]),
   ...PLANT_SLOTS.map(([a, x, y, w]) => [a, x, y, w, true] as [string, number, number, number, boolean]),
+  ...FENCE_SLOTS.map(([a, x, y, w]) => [a, x, y, w, true] as [string, number, number, number, boolean]),
 ].sort((p, q) => p[2] - q[2]);
 
 export const ArtSprites = React.memo(function ArtSprites({
