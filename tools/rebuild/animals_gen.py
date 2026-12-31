@@ -47,5 +47,27 @@ for x, y, *_ in sp:
     if len(mk) >= 14: break
 out.append('/** Extra critters: monkeys in the woods. */')
 out.append('export const ANIMAL_EXTRA: [string, number, number][] = [' + ', '.join(f"['monkey', {x}, {y}]" for x, y in mk) + '];')
+# parrots perch up in the nearest tree crown (critter index in LIFE_CRITTERS -> perch point)
+import re
+life = open(os.path.join(ROOT, 'src/blueprint/artLife.generated.ts')).read()
+crit = re.findall(r"\['(\w+)', (-?[\d.]+), (-?[\d.]+)\]", re.search(r'LIFE_CRITTERS[^=]*= (\[.*?\]);', life, re.S).group(1))
+objs = open(os.path.join(ROOT, 'src/blueprint/artObjects.generated.ts')).read()
+asp = {a: float(v) for a, v in re.findall(r"^  (\w+): \{ src: [^,]+, aspect: ([\d.]+)", objs, re.M)}
+trees = [(float(x), float(y), float(w), asp[a]) for a, x, y, w in re.findall(r"\['((?:tree|palm|jungle|mangrove)_\d+)', (-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\]", objs.split('OBJ_SLOTS')[1]) if a in asp]
+perch, used = [], set()
+for i, (k, x, y) in enumerate(crit):
+    if k != 'parrot': continue
+    x, y = float(x), float(y)
+    best = None
+    for j, (tx, ty, tw, ta) in enumerate(trees):
+        if j in used: continue
+        d = abs(tx - x) + abs(ty - y)
+        if d < 45 and (best is None or d < best[0]): best = (d, j)
+    if best:
+        j = best[1]; used.add(j); tx, ty, tw, ta = trees[j]; th = tw * ta
+        perch.append((i, round(tx + random.uniform(-0.18, 0.18) * tw, 1), round(ty - th * random.uniform(0.5, 0.62), 1), round(ty, 1)))
+out.append('/** Parrots up in tree crowns: critter index -> [x, y of the perch, y of the tree base (for drawing order)]. */')
+out.append('export const PARROT_PERCH: Record<number, [number, number, number]> = {' + ', '.join(f'{i}: [{x}, {y}, {b}]' for i, x, y, b in perch) + '};')
+print(len(perch), 'parrots perched of', sum(1 for c in crit if c[0] == 'parrot'))
 open(os.path.join(ROOT, 'src/blueprint/artAnimals.generated.ts'), 'w').write('\n'.join(out) + '\n')
 print(len(mk), 'monkeys')

@@ -9,7 +9,7 @@ import { Image, View } from 'react-native';
 import { LIFE_CRITTERS, LIFE_SHORE, LIFE_SPARKLES, LIFE_SPRITES } from './artLife.generated';
 import { ART_CHIMNEYS } from './tortugaArtSlots.generated';
 import { useArtShowsCode } from './artLook';
-import { ANIMALS, ANIMAL_EXTRA } from './artAnimals.generated';
+import { ANIMALS, ANIMAL_EXTRA, PARROT_PERCH } from './artAnimals.generated';
 
 const CRITTERS: [string, number, number][] = [...LIFE_CRITTERS, ...ANIMAL_EXTRA];
 /** How far each painted animal strolls back and forth (world units). */
@@ -84,8 +84,9 @@ export const ArtLife = React.memo(function ArtLife({
     const pa = !showCode ? ANIMALS[kind] : undefined;
     if (pa) {
       // painted animal: stroll one way, stop and peck/graze/sniff/look about, stroll back, stop again
-      let wx = ox + x;
-      let wy = oy + y;
+      const pp = kind === 'parrot' ? PARROT_PERCH[i] : undefined;
+      let wx = ox + (pp ? pp[0] : x);
+      let wy = oy + (pp ? pp[1] : y);
       if (!near(wx, wy)) continue;
       const h = hash(i);
       let f = pa.idle[0];
@@ -112,7 +113,7 @@ export const ArtLife = React.memo(function ArtLife({
         const ddx = wx - player.x;
         const ddy = wy - player.y;
         const d = Math.hypot(ddx, ddy);
-        if (!scared.current[i] && d < 9) scared.current[i] = { at: t, dx: ddx / (d || 1), dy: ddy / (d || 1) };
+        if (!scared.current[i] && d < (pp ? 8 : 9)) scared.current[i] = { at: t, dx: ddx / (d || 1), dy: ddy / (d || 1) };
         const sc = scared.current[i];
         if (sc) {
           const age = t - sc.at;
@@ -234,6 +235,74 @@ export const ArtLife = React.memo(function ArtLife({
         />,
       );
     }
+  }
+  return <>{out}</>;
+});
+
+const SKY_FRAMES: Record<string, { src: any; w: number; h: number }[]> = {
+  gull: [
+    { src: require('../../assets/painted_animals/frames/sky_gull_0.png'), w: 7, h: 20 / 6 },
+    { src: require('../../assets/painted_animals/frames/sky_gull_1.png'), w: 7, h: 20 / 6 },
+    { src: require('../../assets/painted_animals/frames/sky_gull_2.png'), w: 7, h: 20 / 6 },
+    { src: require('../../assets/painted_animals/frames/sky_gull_3.png'), w: 7, h: 20 / 6 },
+  ],
+  pelican: [
+    { src: require('../../assets/painted_animals/frames/sky_pelican_0.png'), w: 11, h: 6 },
+    { src: require('../../assets/painted_animals/frames/sky_pelican_1.png'), w: 11, h: 6 },
+    { src: require('../../assets/painted_animals/frames/sky_pelican_2.png'), w: 11, h: 6 },
+    { src: require('../../assets/painted_animals/frames/sky_pelican_3.png'), w: 11, h: 6 },
+  ],
+  frigate: [
+    { src: require('../../assets/painted_animals/frames/sky_frigate_0.png'), w: 10, h: 32 / 6 },
+    { src: require('../../assets/painted_animals/frames/sky_frigate_1.png'), w: 10, h: 32 / 6 },
+    { src: require('../../assets/painted_animals/frames/sky_frigate_2.png'), w: 10, h: 32 / 6 },
+    { src: require('../../assets/painted_animals/frames/sky_frigate_3.png'), w: 10, h: 32 / 6 },
+  ],
+};
+/** Sky birds: [kind, circle centre x, y (plan units), radius, seconds per lap (negative = anticlockwise)]. */
+const SKY_BIRDS: [string, number, number, number, number][] = (() => {
+  const out: [string, number, number, number, number][] = [];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let gx = -560; gx <= 560; gx += 140) {
+    for (let gy = -520; gy <= 480; gy += 140) {
+      const r = rnd();
+      const kind = r < 0.62 ? 'gull' : r < 0.82 ? 'frigate' : 'pelican';
+      out.push([kind, gx + (rnd() - 0.5) * 100, gy + (rnd() - 0.5) * 100, 30 + rnd() * 70, (rnd() < 0.5 ? -1 : 1) * (28 + rnd() * 30)]);
+      if (kind === 'gull' && rnd() < 0.5) out.push(['gull', gx + (rnd() - 0.5) * 100, gy + (rnd() - 0.5) * 100, 25 + rnd() * 50, (rnd() < 0.5 ? -1 : 1) * (24 + rnd() * 20)]);
+    }
+  }
+  return out;
+})();
+
+/** Birds flying high over the island in slow loops, flapping then gliding, with a faint shadow on the ground. Drawn above everything. */
+export const SkyBirds = React.memo(function SkyBirds({ origin, cam }: { origin: { x: number; y: number }; cam: { x: number; y: number } }) {
+  const [t, setT] = useState(0);
+  const showCode = useArtShowsCode();
+  useEffect(() => {
+    const start = Date.now();
+    const id = setInterval(() => setT((Date.now() - start) / 1000), TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+  if (showCode) return null;
+  const out: React.ReactNode[] = [];
+  for (let i = 0; i < SKY_BIRDS.length; i++) {
+    const [kind, cx, cy, r, lap] = SKY_BIRDS[i];
+    const a = (t / lap) * Math.PI * 2 + i * 1.7;
+    const x = origin.x + cx + Math.cos(a) * r;
+    const y = origin.y + cy + Math.sin(a) * r * 0.8;
+    if (Math.abs(x - cam.x) > 140 || Math.abs(y - cam.y) > 190) continue;
+    const vx = -Math.sin(a) * Math.sign(lap);
+    const vy = Math.cos(a) * 0.8 * Math.sign(lap);
+    const deg = (Math.atan2(vy, vx) * 180) / Math.PI + 90;
+    const fr = SKY_FRAMES[kind];
+    const cyc = (t + i * 0.9) % 5;
+    const f = cyc < 1.8 ? fr[Math.floor(t * (kind === 'pelican' ? 5 : 8) + i) % 4] : fr[1];
+    out.push(
+      <View key={`ss${i}`} style={{ position: 'absolute', left: x + 9 - f.w * 0.3, top: y + 14 - f.h * 0.2, width: f.w * 0.6, height: f.h * 0.4, borderRadius: f.w, backgroundColor: 'rgba(0,0,0,0.13)', transform: [{ rotate: `${deg}deg` }] }} />,
+      <Image key={`sb${i}`} source={f.src} resizeMode="stretch"
+        style={{ position: 'absolute', left: x - f.w / 2, top: y - f.h / 2, width: f.w, height: f.h, transform: [{ rotate: `${deg}deg` }] }} />,
+    );
   }
   return <>{out}</>;
 });

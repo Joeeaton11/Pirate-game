@@ -59,7 +59,7 @@ import {
 import { BP_DOORS, BP_LAMPS, BP_SOLIDS, BP_MOLES, BP_TREES } from '../blueprint/tortugaBlueprint.generated';
 import { atCliff, districtAt, isShallow, PLAN_DOORS, PLAN_SOLIDS, surfaceAt } from '../blueprint/planGameplay';
 import { ArtSprites, treeTrunks, fenceRects } from '../blueprint/ArtSprites';
-import { ArtLife } from '../blueprint/ArtLife';
+import { ArtLife, SkyBirds } from '../blueprint/ArtLife';
 import { ArtInspector } from '../blueprint/ArtInspector';
 import { footingAt, FullMap, NameBoards, SquareLife, Interact, lockedShortcutRects, nearestInteract, ShortcutSprites, Townsfolk, WeatherMood, rainAmount } from '../blueprint/ArtWorld';
 import { WORLD_SHORTCUTS } from '../blueprint/artWorld.generated';
@@ -4385,6 +4385,7 @@ export default function MapScreen({ navigation }: Props) {
             ]}
           >
             <ArtSprites origin={ISLANDS.tortuga_cove.position} cam={camCoarse} occludeFor={player} feetY={player.y + PLAYER_FEET} />
+            {!overview && <SkyBirds origin={ISLANDS.tortuga_cove.position} cam={camCoarse} />}
             {SHOW_SOLIDS_DEBUG &&
               ART_SOLID_RECTS.filter((r) => Math.abs(r.l - cam.x) < 160 && Math.abs(r.t - cam.y) < 200).map((r, i) => (
                 <View key={`sd${i}`} style={{ position: 'absolute', left: r.l, top: r.t, width: r.r - r.l, height: r.b - r.t, backgroundColor: 'rgba(255,0,0,0.35)' }} />
