@@ -27,6 +27,32 @@ mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)
 mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
 print('bounds', tuple(round(v, 3) for v in mn), tuple(round(v, 3) for v in mx), 'tris', sum(len(o.data.polygons) for o in objs))
 ctr = (mn + mx) / 2; size = max(mx - mn)
+# optional face decal (painted eyes) projected from the front onto the undeformed mesh (Generated coordinates)
+DECAL = os.environ.get('DECAL')
+if DECAL:
+    import json
+    meta = json.load(open(DECAL.replace('.png', '.json')))
+    dimg = bpy.data.images.load(os.path.abspath(DECAL))
+    for m in bpy.data.materials:
+        if not m.use_nodes: continue
+        nt = m.node_tree; bs = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        if not bs or not bs.inputs['Base Color'].links: continue
+        base = bs.inputs['Base Color'].links[0].from_socket
+        tc = nt.nodes.new('ShaderNodeTexCoord'); sep = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(tc.outputs['Generated'], sep.inputs[0])
+        def lin(sock, a, b):           # (sock - a) / (b - a)
+            m1 = nt.nodes.new('ShaderNodeMath'); m1.operation = 'SUBTRACT'; nt.links.new(sock, m1.inputs[0]); m1.inputs[1].default_value = a
+            m2 = nt.nodes.new('ShaderNodeMath'); m2.operation = 'DIVIDE'; nt.links.new(m1.outputs[0], m2.inputs[0]); m2.inputs[1].default_value = b - a
+            return m2.outputs[0]
+        u = lin(sep.outputs['Y'], meta['U0'], meta['U1']); v = lin(sep.outputs['Z'], meta['Z0'], meta['Z1'])
+        comb = nt.nodes.new('ShaderNodeCombineXYZ'); nt.links.new(u, comb.inputs[0]); nt.links.new(v, comb.inputs[1])
+        it = nt.nodes.new('ShaderNodeTexImage'); it.image = dimg; it.extension = 'CLIP'; it.interpolation = 'Cubic'
+        nt.links.new(comb.outputs[0], it.inputs['Vector'])
+        gt = nt.nodes.new('ShaderNodeMath'); gt.operation = 'GREATER_THAN'; nt.links.new(sep.outputs['X'], gt.inputs[0]); gt.inputs[1].default_value = meta['gxmin']
+        fac = nt.nodes.new('ShaderNodeMath'); fac.operation = 'MULTIPLY'; nt.links.new(it.outputs['Alpha'], fac.inputs[0]); nt.links.new(gt.outputs[0], fac.inputs[1])
+        mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'
+        nt.links.new(fac.outputs[0], mix.inputs['Factor']); nt.links.new(base, mix.inputs[6]); nt.links.new(it.outputs['Color'], mix.inputs[7])
+        nt.links.new(mix.outputs[2], bs.inputs['Base Color'])
+        for en in [n for n in nt.nodes if n.type == 'EMISSION']: nt.links.new(mix.outputs[2], en.inputs['Color'])
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam)
 cam.data.type = 'ORTHO'; cam.data.ortho_scale = size * 1.15; sc.camera = cam
 sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(sun)
