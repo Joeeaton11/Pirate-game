@@ -125,9 +125,9 @@ export const ArtLife = React.memo(function ArtLife({
             const run = Math.min(age, 2.5) * (flies ? 18 : 7);
             wx += sc.dx * run;
             wy += sc.dy * run - (flies ? run * 0.8 : 0);
-            opacity = Math.max(0, 1 - age / (flies ? 2 : 1.4));
+            opacity = Math.max(0, 1 - age / (flies ? 3 : 1.4));
             flip = sc.dx < 0;
-            f = flies ? pa.fly[Math.floor(t * 10) % pa.fly.length] : pa.walk.length ? pa.walk[Math.floor(t * 12) % pa.walk.length] : f;
+            f = flies ? (pa.fly.length > 1 && kind !== 'parrot' ? (age < 0.25 ? pa.fly[0] : pa.fly[1 + (Math.floor(t * 8) % (pa.fly.length - 1))]) : pa.fly[Math.floor(t * 10) % pa.fly.length]) : pa.walk.length ? pa.walk[Math.floor(t * 12) % pa.walk.length] : f;
             if (opacity <= 0) continue;
           }
         }
@@ -191,7 +191,7 @@ export const ArtLife = React.memo(function ArtLife({
           const run = Math.min(age, 2.5) * (flies ? 18 : 7);
           wx += sc.dx * run;
           wy += sc.dy * run - (flies ? run * 0.8 : 0);
-          opacity = Math.max(0, 1 - age / (flies ? 2 : 1.4));
+          opacity = Math.max(0, 1 - age / (flies ? 3 : 1.4));
           if (flies) frame = Math.floor(t * 8) % 2;
           flip = sc.dx < 0;
           if (opacity <= 0) continue;
