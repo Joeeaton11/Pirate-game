@@ -95,7 +95,7 @@ export const ArtLife = React.memo(function ArtLife({
       let flip = h > 0.5;
       let opacity = 1;
       if (pa.walk.length) {
-        const P = 9 + h * 8;
+        const P = (kind === 'dog' ? 14 : 9) + h * 8;
         const walkT = P * 0.42;
         const tt = t + h * P * 3;
         const leg = Math.floor(tt / P);
@@ -107,7 +107,11 @@ export const ArtLife = React.memo(function ArtLife({
         wy += Math.sin(tt * 0.13 + h * 9) * 0.6;
         flip = dir < 0;
         if (u < walkT) f = pa.walk[Math.floor(t * (kind === 'crab' ? 9 : kind === 'turtle' ? 2.5 : 6) + h * 4) % pa.walk.length];
-        else f = pa.idle[Math.floor((u - walkT) / (kind === 'chicken' ? 0.7 : 1.3)) % pa.idle.length];
+        else if (kind === 'dog') {
+          // each stop the dog settles into one rest pose (sit, pant, sniff, lie down); now and then a scratch while sitting
+          const pose = pa.idle[(leg * 7 + Math.floor(h * 6)) % (pa.idle.length - 1)];
+          f = pose === pa.idle[0] && Math.floor((u - walkT) / 1.5) % 3 === 1 ? pa.idle[4] : pose;
+        } else f = pa.idle[Math.floor((u - walkT) / (kind === 'chicken' ? 0.7 : 1.3)) % pa.idle.length];
       } else {
         f = pa.idle[Math.floor((t + h * 11) / 1.6) % pa.idle.length];
       }
