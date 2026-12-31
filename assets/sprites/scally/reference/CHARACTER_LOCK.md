@@ -14,3 +14,10 @@ Chosen by Joe: **Current look + Option B (Cheeky on the shoulder).**
 These are `face_cheeky_0..4.png` (256×256). They use the same expression order as `face_0..4`: grin, smirk, determined, laughing, shocked.
 After the Black Pearl is captured, use these instead of `face_N`.
 `face_cheeky_5` is a victory cheer, shown when a rival lord is defeated.
+
+## On-model references (Joe, 31 Dec 2026)
+`ref_talking_expressions.png`, `ref_battle_screen.png` and `ref_dialogue_scene.png` show how Scally really looks:
+young and cute chibi, big round head and big friendly eyes, soft face with no scar, black coat with orange-gold trim,
+red waistcoat, brown belt with a gold buckle, red sash, dark trousers, brown boots, red bandana tails.
+`scally_fullbody_polished.png` / `scally_side_polished.png` (made from the brand hero) are OFF-MODEL: too old, toothy,
+scarred and a bit menacing. Don't use them as references.
