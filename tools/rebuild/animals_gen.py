@@ -31,11 +31,24 @@ for kind, (pre, walk, idle, fly) in KINDS.items():
         if not names: return []
         ims = [Image.open(os.path.join(ROOT, f'{A}{pre}_{n}.png')).convert('RGBA') for n in names]
         ims = [im.crop(im.getbbox()) for im in ims]
-        W = max(im.width for im in ims); H = max(im.height for im in ims)
-        W += W % 3 and 3 - W % 3; H += H % 3 and 3 - H % 3
+        # line frames up on the body, not the box: the body's centre of mass sits at the same x in every frame
+        # (and, for the turtle, the same y), so a leg or flipper reaching out never shifts or bobs the body
+        import numpy as _n
+        def com(im):
+            a = _n.asarray(im)[..., 3] > 0; ys, xs = _n.nonzero(a); return xs.mean(), ys.mean()
+        cs = [com(im) for im in ims]
+        midy = kind in ('turtle',)
+        hw = max(max(cx, im.width - cx) for im, (cx, cy) in zip(ims, cs))
+        W = int(_n.ceil(2 * hw / 3)) * 3
+        if midy:
+            hh = max(max(cy, im.height - cy) for im, (cx, cy) in zip(ims, cs)); H = int(_n.ceil(2 * hh / 3)) * 3
+        else:
+            H = max(im.height for im in ims); H += H % 3 and 3 - H % 3
         r = []
-        for n, im in zip(names, ims):
-            c = Image.new('RGBA', (W, H)); c.paste(im, ((W - im.width) // 6 * 3, H - im.height), im)
+        for n, im, (cx, cy) in zip(names, ims, cs):
+            px = int(round((W / 2 - cx) / 3)) * 3
+            py = int(round((H / 2 - cy) / 3)) * 3 if midy else H - im.height
+            c = Image.new('RGBA', (W, H)); c.paste(im, (px, py), im)
             p = f'{A}frames/{pre}_{n}.png'; c.save(os.path.join(ROOT, p))
             r.append(f"{{ src: require('../../{p}'), w: {W / 18:.3f}, h: {H / 18:.3f} }}")
         return r

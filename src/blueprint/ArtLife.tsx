@@ -13,7 +13,12 @@ import { ANIMALS, ANIMAL_EXTRA, PARROT_PERCH, ANIMAL_SPOT } from './artAnimals.g
 
 const CRITTERS: [string, number, number][] = [...LIFE_CRITTERS, ...ANIMAL_EXTRA];
 /** How far each painted animal strolls back and forth (world units). */
-const RANGE: Record<string, number> = { chicken: 3, goat: 4.5, pig: 4, crab: 3, monkey: 7, gull: 3, crow: 3, turtle: 2, cat: 6, dog: 7 };
+const RANGE: Record<string, number> = { chicken: 3, goat: 4.5, pig: 4, crab: 3, monkey: 7, gull: 3, crow: 3, turtle: 2.4, cat: 6, dog: 10 };
+/** Walking speed (units a second) and the ground covered per walk frame (units), matched to each animal's stride. */
+const GAIT: Record<string, [number, number]> = {
+  chicken: [1.2, 0.35], goat: [1.0, 0.6], pig: [1.0, 0.55], crab: [1.5, 0.3], monkey: [2.0, 0.7],
+  gull: [1.0, 0.35], crow: [1.0, 0.35], turtle: [0.35, 0.3], cat: [1.6, 0.55], dog: [2.2, 0.75],
+};
 
 const FOAM = require('../../assets/sprites/plan_art/fx/foam.png');
 const SPARKLE = require('../../assets/sprites/plan_art/fx/sparkle.png');
@@ -95,18 +100,21 @@ export const ArtLife = React.memo(function ArtLife({
       let flip = h > 0.5;
       let opacity = 1;
       if (pa.walk.length) {
-        const P = (kind === 'dog' ? 14 : 9) + h * 8;
-        const walkT = P * 0.42;
+        const R = RANGE[kind] ?? 3;
+        const [spd, step] = GAIT[kind] ?? [1, 0.4];
+        const walkT = R / spd;
+        const P = walkT + (kind === 'dog' ? 9 : 5) + h * 7;
         const tt = t + h * P * 3;
         const leg = Math.floor(tt / P);
         const u = tt - leg * P;
         const dir = leg % 2 === 0 ? 1 : -1;
-        const R = RANGE[kind] ?? 3;
         const prog = Math.min(1, u / walkT);
         wx += dir * (prog - 0.5) * R;
-        wy += Math.sin(tt * 0.13 + h * 9) * 0.6;
+        const yl = (k: number) => Math.sin(k * 1.7 + h * 9) * 0.6;
+        wy += yl(leg - 1) + (yl(leg) - yl(leg - 1)) * prog;
         flip = dir < 0;
-        if (u < walkT) f = pa.walk[Math.floor(t * (kind === 'crab' ? 9 : kind === 'turtle' ? 2.5 : 6) + h * 4) % pa.walk.length];
+        // the walk frame follows the distance covered, so each step moves the animal one stride: no gliding
+        if (u < walkT) f = pa.walk[Math.floor((prog * R) / step + h * 4) % pa.walk.length];
         else if (kind === 'dog') {
           // each stop the dog settles into one rest pose (sit, pant, sniff, lie down); now and then a scratch while sitting
           const pose = pa.idle[(leg * 7 + Math.floor(h * 6)) % (pa.idle.length - 1)];
