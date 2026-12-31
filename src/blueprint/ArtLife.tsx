@@ -9,18 +9,18 @@ import { Image, View } from 'react-native';
 import { LIFE_CRITTERS, LIFE_SHORE, LIFE_SPARKLES, LIFE_SPRITES } from './artLife.generated';
 import { ART_CHIMNEYS } from './tortugaArtSlots.generated';
 import { useArtShowsCode } from './artLook';
-import { ANIMALS, ANIMAL_EXTRA, PARROT_PERCH } from './artAnimals.generated';
+import { ANIMALS, ANIMAL_EXTRA, PARROT_PERCH, ANIMAL_SPOT } from './artAnimals.generated';
 
 const CRITTERS: [string, number, number][] = [...LIFE_CRITTERS, ...ANIMAL_EXTRA];
 /** How far each painted animal strolls back and forth (world units). */
-const RANGE: Record<string, number> = { chicken: 3, goat: 4.5, pig: 4, crab: 3, monkey: 7 };
+const RANGE: Record<string, number> = { chicken: 3, goat: 4.5, pig: 4, crab: 3, monkey: 7, gull: 3, crow: 3, turtle: 2, cat: 6, dog: 7 };
 
 const FOAM = require('../../assets/sprites/plan_art/fx/foam.png');
 const SPARKLE = require('../../assets/sprites/plan_art/fx/sparkle.png');
 const MX = 300;
 const MY = 420;
 const TICK_MS = 120;
-const FLEE = new Set(['gull', 'crow', 'crab', 'chicken', 'parrot', 'monkey']);
+const FLEE = new Set(['gull', 'crow', 'crab', 'chicken', 'parrot', 'monkey', 'cat']);
 
 function hash(i: number) {
   const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
@@ -85,8 +85,10 @@ export const ArtLife = React.memo(function ArtLife({
     if (pa) {
       // painted animal: stroll one way, stop and peck/graze/sniff/look about, stroll back, stop again
       const pp = kind === 'parrot' ? PARROT_PERCH[i] : undefined;
-      let wx = ox + (pp ? pp[0] : x);
-      let wy = oy + (pp ? pp[1] : y);
+      const ms = ANIMAL_SPOT[i];
+      if (ms === null) continue;
+      let wx = ox + (pp ? pp[0] : ms ? ms[0] : x);
+      let wy = oy + (pp ? pp[1] : ms ? ms[1] : y);
       if (!near(wx, wy)) continue;
       const h = hash(i);
       let f = pa.idle[0];
@@ -104,7 +106,7 @@ export const ArtLife = React.memo(function ArtLife({
         wx += dir * (prog - 0.5) * R;
         wy += Math.sin(tt * 0.13 + h * 9) * 0.6;
         flip = dir < 0;
-        if (u < walkT) f = pa.walk[Math.floor(t * (kind === 'crab' ? 9 : 6) + h * 4) % pa.walk.length];
+        if (u < walkT) f = pa.walk[Math.floor(t * (kind === 'crab' ? 9 : kind === 'turtle' ? 2.5 : 6) + h * 4) % pa.walk.length];
         else f = pa.idle[Math.floor((u - walkT) / (kind === 'chicken' ? 0.7 : 1.3)) % pa.idle.length];
       } else {
         f = pa.idle[Math.floor((t + h * 11) / 1.6) % pa.idle.length];
@@ -119,7 +121,7 @@ export const ArtLife = React.memo(function ArtLife({
           const age = t - sc.at;
           if (age > 9 && d > 20) delete scared.current[i];
           else {
-            const flies = kind === 'parrot';
+            const flies = kind === 'parrot' || kind === 'gull' || kind === 'crow';
             const run = Math.min(age, 2.5) * (flies ? 18 : 7);
             wx += sc.dx * run;
             wy += sc.dy * run - (flies ? run * 0.8 : 0);
