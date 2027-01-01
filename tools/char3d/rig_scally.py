@@ -52,13 +52,18 @@ body = np.clip(body, 0, 1)
 left = ss(-0.015, 0.015, y)                       # +y = his left
 lower = 1 - ss(ELB_Z - 0.03, ELB_Z + 0.03, z)      # forearm part of the arm
 shin = 1 - ss(KNEE_Z - 0.02, KNEE_Z + 0.02, z)
-chest = ss(-0.22, -0.12, z)
+chest = ss(-0.17, -0.11, z); spine = ss(-0.27, -0.21, z) * (1 - chest)
 W['head'] = head
-W['chest'] = body * chest; W['hips'] = body * (1 - chest)
+W['chest'] = body * chest; W['spine'] = body * spine; W['hips'] = body * (1 - chest - spine)
+# coat skirt: the part of the coat below the belt swings with the leg on its side
+skirt = (1 - ss(-0.27, -0.2, z)) * body
+COAT_FOLLOW = float(os.environ.get('COAT_FOLLOW', 0.4))
 footp = np.zeros_like(z) if not os.environ.get('FOOT_BONE') else 1 - ss(ANKLE_Z - 0.008, ANKLE_Z + 0.012, z)   # boots move as one piece with the shin (a separate foot sheared the boot)
 for s, f in (('L', left), ('R', 1 - left)):
     W['upperarm.' + s] = arm * f * (1 - lower); W['forearm.' + s] = arm * f * lower
-    W['thigh.' + s] = leg * f * (1 - shin); W['shin.' + s] = leg * f * shin * (1 - footp); W['foot.' + s] = leg * f * footp
+    W['thigh.' + s] = leg * f * (1 - shin) + skirt * f * COAT_FOLLOW; W['shin.' + s] = leg * f * shin * (1 - footp); W['foot.' + s] = leg * f * footp
+W['hips'] = W['hips'] - skirt * COAT_FOLLOW * (W['hips'] > 0)
+W['hips'] = np.clip(W['hips'], 0, None)
 
 # ---------- face feature points (for the pixel face pass) ----------
 # Measured on a straight-on front render of this model: eye centres, mouth centre and corners (y across, z up).
@@ -77,8 +82,9 @@ def bone(name, h, t, parent=None):
     b = eb.new(name); b.head = h; b.tail = t
     if parent: b.parent = eb[parent]
     return b
-bone('hips', (CX, 0, HIP_Z + 0.02), (CX, 0, -0.18))
-bone('chest', (CX, 0, -0.18), (CX, 0, NECK_Z), 'hips')
+bone('hips', (CX, 0, HIP_Z + 0.02), (CX, 0, -0.24))
+bone('spine', (CX, 0, -0.24), (CX, 0, -0.14), 'hips')
+bone('chest', (CX, 0, -0.14), (CX, 0, NECK_Z), 'spine')
 bone('head', (CX, 0, NECK_Z), (CX, 0, NECK_Z + 0.3), 'chest')
 for s, sg in (('L', 1), ('R', -1)):
     bone('upperarm.' + s, (CX, sg * 0.18, SHO_Z), (CX, sg * 0.195, ELB_Z), 'chest')
@@ -203,11 +209,19 @@ def pose(anim, i, n):
         else:
             hip_z = ANKLE_Z + 0.95 * LMAX + 0.025
         sw = math.cos(ph)                                # +1 when his left foot is forward
-        shift = (0.012 if not run else 0.006) * (stance_side or 0) * math.sin(math.pi * us)
+        side = (stance_side or 0) * math.sin(math.pi * us)       # which leg carries him, peaking mid-stance
+        shift = (0.016 if not run else 0.008) * side
         P['hips'].location = (0, hip_z - HIP_Z - (0.03 if run else 0.0), -shift)
-        P['hips'].rotation_euler = Euler((0.045 * (stance_side or 0) * math.sin(math.pi * us), 0.11 * sw, 0))
-        P['chest'].rotation_euler = Euler((-0.03 * (stance_side or 0) * math.sin(math.pi * us), -0.17 * sw, -(0.22 if run else 0.16)))
-        P['head'].rotation_euler = Euler((0.03 * (stance_side or 0) * math.sin(math.pi * us), 0.12 * sw, 0.07 + (0.06 if run else 0.0) + 0.03 * math.cos(2 * ph)))
+        # hips: drop on the free-leg side and twist towards the forward leg
+        HYAW, SYAW = 0.16, 0.24
+        P['hips'].rotation_euler = Euler((0.07 * side, HYAW * sw, 0))
+        # spine and chest: lean into the walk, bend a little with each step, shoulders counter-twist
+        lean = 0.34 if run else 0.28
+        bob = math.cos(2 * ph)                           # +1 at contact (twice a cycle)
+        P['spine'].rotation_euler = Euler((-0.04 * side, -0.45 * HYAW * sw, -(lean * 0.45) - 0.03 * bob))
+        P['chest'].rotation_euler = Euler((-0.05 * side, -(HYAW + SYAW) * 0.6 * sw, -(lean * 0.55) + 0.02 * bob))
+        # head: undo most of the twist and lean so he keeps looking ahead, with a small lagging nod
+        P['head'].rotation_euler = Euler((0.03 * side, 0.55 * SYAW * sw * 0.6, lean * 0.55 + 0.04 * math.cos(2 * ph - 0.6)))
     elif anim == 'idle':
         b = math.sin(ph)
         P['hips'].location = (0, -0.004 * (1 + b), 0)
