@@ -27,7 +27,8 @@ x, y, z = p[:, 0], p[:, 1], p[:, 2]
 
 # ---------- landmarks (this model: feet z=-0.5, coat hem -0.30, shoulders -0.06, neck 0.06) ----------
 GROUND = z.min()
-HIP_Z, KNEE_Z = float(os.environ.get('HIP_Z', -0.31)), float(os.environ.get('KNEE_Z', -0.42))
+HIP_Z, KNEE_Z = float(os.environ.get('HIP_Z', -0.31)), float(os.environ.get('KNEE_Z', -0.38))
+ANKLE_Z = GROUND + 0.05
 SHO_Z, ELB_Z, HAND_Z = -0.06, -0.17, -0.29
 NECK_Z = float(os.environ.get('NECK_Z', 0.065))
 ARM_Y = 0.155            # beyond this (either side) between hand and shoulder = arm
@@ -53,9 +54,10 @@ shin = 1 - ss(KNEE_Z - 0.02, KNEE_Z + 0.02, z)
 chest = ss(-0.22, -0.12, z)
 W['head'] = head
 W['chest'] = body * chest; W['hips'] = body * (1 - chest)
+footp = 1 - ss(ANKLE_Z - 0.008, ANKLE_Z + 0.012, z)   # the boot's foot, kept flat on the ground
 for s, f in (('L', left), ('R', 1 - left)):
     W['upperarm.' + s] = arm * f * (1 - lower); W['forearm.' + s] = arm * f * lower
-    W['thigh.' + s] = leg * f * (1 - shin); W['shin.' + s] = leg * f * shin
+    W['thigh.' + s] = leg * f * (1 - shin); W['shin.' + s] = leg * f * shin * (1 - footp); W['foot.' + s] = leg * f * footp
 
 # ---------- armature ----------
 arm_d = bpy.data.armatures.new('rig'); rig = bpy.data.objects.new('rig', arm_d); sc.collection.objects.link(rig)
@@ -71,8 +73,11 @@ bone('head', (CX, 0, NECK_Z), (CX, 0, NECK_Z + 0.3), 'chest')
 for s, sg in (('L', 1), ('R', -1)):
     bone('upperarm.' + s, (CX, sg * 0.18, SHO_Z), (CX, sg * 0.195, ELB_Z), 'chest')
     bone('forearm.' + s, (CX, sg * 0.195, ELB_Z), (CX, sg * 0.205, HAND_Z), 'upperarm.' + s)
-    bone('thigh.' + s, (CX, sg * LEG_Y, HIP_Z), (CX, sg * LEG_Y, KNEE_Z), 'hips')
-    bone('shin.' + s, (CX, sg * LEG_Y, KNEE_Z), (CX + 0.01, sg * LEG_Y, GROUND + 0.01), 'thigh.' + s)
+    # knee set a touch forward so the leg always bends the right way
+    bone('thigh.' + s, (CX, sg * LEG_Y, HIP_Z), (CX + 0.012, sg * LEG_Y, KNEE_Z), 'hips')
+    bone('shin.' + s, (CX + 0.012, sg * LEG_Y, KNEE_Z), (CX, sg * LEG_Y, ANKLE_Z), 'thigh.' + s).use_connect = True
+    fb = bone('foot.' + s, (CX, sg * LEG_Y, ANKLE_Z), (CX + 0.08, sg * LEG_Y, ANKLE_Z), 'shin.' + s)
+    fb.use_inherit_rotation = False
 bpy.ops.object.mode_set(mode='OBJECT')
 
 tot = sum(W.values()) + 1e-6
@@ -86,6 +91,13 @@ for name, w in W.items():
 mesh.parent = rig
 md = mesh.modifiers.new('rig', 'ARMATURE'); md.object = rig
 for pb in rig.pose.bones: pb.rotation_mode = 'XYZ'
+# feet follow targets (IK); each target lives in the rig's own space so it turns with him
+TGT = {}
+for s_, sg in (('L', 1), ('R', -1)):
+    e = bpy.data.objects.new('tgt.' + s_, None); sc.collection.objects.link(e); e.parent = rig
+    e.location = (CX, sg * LEG_Y, ANKLE_Z); TGT[s_] = e
+    c = rig.pose.bones['shin.' + s_].constraints.new('IK'); c.target = e; c.chain_count = 2; c.use_tail = True
+L1 = math.dist((CX, HIP_Z), (CX + 0.012, KNEE_Z)); L2 = math.dist((CX + 0.012, KNEE_Z), (CX, ANKLE_Z)); LMAX = L1 + L2
 
 # ---------- flat cartoon look (painted texture, a little light and shade) ----------
 LIT = float(os.environ.get('LIT', 0.12))
@@ -122,6 +134,7 @@ HEAD = dict(s=0, se=45, e=90, ne=135, n=180, nw=225, w=270, sw=315)
 P = rig.pose.bones
 def rest():
     for pb in P: pb.rotation_euler = (0, 0, 0); pb.location = (0, 0, 0)
+    for s_, sg in (('L', 1), ('R', -1)): TGT[s_].location = (CX, sg * LEG_Y, ANKLE_Z)
     P['upperarm.L'].rotation_euler = (0.08, 0, 0); P['upperarm.R'].rotation_euler = (-0.08, 0, 0)
 
 def limb(name, fwd=0.0, side=0.0, twist=0.0):
@@ -133,21 +146,31 @@ def pose(anim, i, n):
     rest()
     ph = 2 * math.pi * i / n
     if anim in ('walk', 'run'):
-        # modelled on the game's current 2D walk: big strides, high foot lift, fists pumping, forward lean, bounce
+        # Planted feet (IK): the foot on the ground moves back under him at a steady speed, so when the sprite moves
+        # forward at that same speed the foot stays exactly where it landed. The hips ride at the height that keeps
+        # the planted leg reaching the ground (that gives the natural bob). The other foot lifts and swings forward.
         run = anim == 'run'
-        sw = math.sin(ph)
-        for s, sg in (('L', 1), ('R', -1)):
-            lp = ph + (0 if sg > 0 else math.pi)             # this leg's phase; sin(lp) > 0 = leg in front
-            limb('thigh.' + s, fwd=(1.1 if run else 0.85) * math.sin(lp), side=0.03 * sg)
-            # swinging leg lifts its foot high; the planted leg stays straight
-            limb('shin.' + s, fwd=-(1.6 if run else 1.25) * max(0.0, math.sin(lp + 1.2)) ** 1.2)
-            limb('upperarm.' + s, fwd=-(1.0 if run else 0.75) * math.sin(lp), side=0.12 * sg)
-            limb('forearm.' + s, fwd=(1.1 if run else 0.75) + 0.25 * max(0.0, -math.sin(lp)))
-        bob = (0.05 if run else 0.035) * (abs(math.cos(ph)) - 0.5)
-        P['hips'].location = (0, bob, 0)
-        P['hips'].rotation_euler = Euler((0.035 * sw, 0.06 * sw, 0))                     # hips sway and turn with the stride
-        P['chest'].rotation_euler = Euler((-0.02 * sw, 0.1 * sw, -(0.22 if run else 0.12)))   # lean forward, shoulders counter-turn
-        P['head'].rotation_euler = Euler((0, -0.05 * sw, 0.06 if not run else 0.12))          # keep the head looking ahead
+        half = HALF_STEP * (1.25 if run else 1.0)
+        LIFT = 0.05 if run else 0.04
+        cw = math.cos(ph)
+        xs_planted = 0.0
+        for s_, sg in (('L', 1), ('R', -1)):
+            lp = (ph + (0 if sg > 0 else math.pi)) % (2 * math.pi)
+            u = lp / math.pi
+            if u < 1:                                   # planted
+                xf = half * (1 - 2 * u); zf = 0.0; xs_planted = xf
+            else:                                       # swinging
+                v = u - 1; e = v * v * (3 - 2 * v)
+                xf = -half + 2 * half * e; zf = LIFT * math.sin(math.pi * v)
+            TGT[s_].location = (CX + xf, sg * LEG_Y, ANKLE_Z + zf)
+            # foot furthest forward at lp = 0; the arm on that side swings back then
+            limb('upperarm.' + s_, fwd=-(1.0 if run else 0.7) * math.cos(lp), side=0.12 * sg)
+            limb('forearm.' + s_, fwd=0.8 + 0.25 * max(0.0, -math.cos(lp)))
+        reach = 0.96 * LMAX
+        hip_z = ANKLE_Z + math.sqrt(max(1e-6, reach * reach - xs_planted * xs_planted))
+        P['hips'].location = (0, hip_z - HIP_Z, 0)
+        P['chest'].rotation_euler = Euler((-0.02 * cw, 0.1 * cw, -(0.2 if run else 0.1)))
+        P['head'].rotation_euler = Euler((0, -0.05 * cw, 0.05))
     elif anim == 'idle':
         b = math.sin(ph)
         P['hips'].location = (0, -0.004 * (1 + b), 0)
@@ -166,6 +189,7 @@ _pose = pose
 def pose(anim, i, n):
     if anim != 'test': return _pose(anim, i, n)
     rest(); b, r = TESTS[i]; P[b].rotation_euler = Euler(r)
+HALF_STEP = float(os.environ.get('HALF_STEP', 0.075))
 FRAMES = dict(walk=12, run=8, idle=8, wave=8, sit=1, test=len(TESTS))
 for anim in ANIMS:
     n = FRAMES[anim]
@@ -173,6 +197,12 @@ for anim in ANIMS:
         rig.rotation_euler = (0, 0, math.radians(HEAD[dname]))
         for i in range(n):
             pose(anim, i, n)
+            if os.environ.get('DEBUG'):
+                bpy.context.view_layer.update()
+                for s_ in ('L', 'R'):
+                    t = rig.matrix_world @ P['shin.' + s_].tail; g = TGT[s_].matrix_world.translation
+                    print('DBG', i, s_, tuple(round(v, 3) for v in t), tuple(round(v, 3) for v in g))
+                continue
             sc.render.filepath = os.path.join(OUT, f'{anim}_{dname}_{i}.png')
             bpy.ops.render.render(write_still=True)
-print('done')
+print('done; step length (model units)', round(2 * HALF_STEP, 4), 'per cycle', round(4 * HALF_STEP, 4), 'model height', round(z.max() - GROUND, 4))
