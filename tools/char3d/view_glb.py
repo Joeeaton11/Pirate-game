@@ -62,6 +62,12 @@ w.node_tree.nodes['Background'].inputs['Strength'].default_value = float(os.envi
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.cycles.device = 'CPU'
 sc.render.film_transparent = True; sc.render.resolution_x = sc.render.resolution_y = res
 sc.view_settings.view_transform = 'Standard'
+if os.environ.get('FREESTYLE'):     # cartoon ink lines round the outline and main folds
+    sc.render.use_freestyle = True; sc.render.line_thickness_mode = 'ABSOLUTE'; sc.render.line_thickness = float(os.environ.get('LINE', 2.2))
+    ls = sc.view_layers[0].freestyle_settings.linesets[0]
+    ls.select_by_visibility = True; ls.select_silhouette = True; ls.select_border = True; ls.select_crease = False
+    if ls.linestyle is None: ls.linestyle = bpy.data.linestyles.new('ink')
+    ls.linestyle.color = (0.08, 0.04, 0.03)
 up = 'Z'
 FRONT = float(os.environ.get('FRONT', 90))
 for name, az in (('front', FRONT), ('front34', FRONT - 40), ('side', FRONT - 90), ('back', FRONT + 180), ('other34', FRONT + 40)):
