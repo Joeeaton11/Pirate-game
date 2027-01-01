@@ -98,6 +98,9 @@ for s_, sg in (('L', 1), ('R', -1)):
     e = bpy.data.objects.new('tgt.' + s_, None); sc.collection.objects.link(e); e.parent = rig
     e.location = (CX, sg * LEG_Y, ANKLE_Z); TGT[s_] = e
     c = rig.pose.bones['shin.' + s_].constraints.new('IK'); c.target = e; c.chain_count = 2; c.use_tail = True
+    # pole target well in front of the knee so the knee always bends forward, never backwards
+    pe = bpy.data.objects.new('pole.' + s_, None); sc.collection.objects.link(pe); pe.parent = rig
+    pe.location = (CX + 1.0, sg * LEG_Y, KNEE_Z); c.pole_target = pe; c.pole_angle = math.radians(float(os.environ.get('POLE_ANGLE', 0)))
 L1 = math.dist((CX, HIP_Z), (CX + 0.012, KNEE_Z)); L2 = math.dist((CX + 0.012, KNEE_Z), (CX, ANKLE_Z)); LMAX = L1 + L2
 
 # ---------- flat cartoon look (painted texture, a little light and shade) ----------
@@ -226,8 +229,11 @@ for anim in ANIMS:
             if os.environ.get('DEBUG'):
                 bpy.context.view_layer.update()
                 for s_ in ('L', 'R'):
-                    t = rig.matrix_world @ P['shin.' + s_].tail; g = TGT[s_].matrix_world.translation
-                    print('DBG', i, s_, tuple(round(v, 3) for v in t), tuple(round(v, 3) for v in g))
+                    h = P['thigh.' + s_].head; k = P['thigh.' + s_].tail; a = P['shin.' + s_].tail
+                    # knee ahead (+) or behind (-) the hip-ankle line, in the forward (x) direction
+                    tt = (k.z - h.z) / (a.z - h.z) if abs(a.z - h.z) > 1e-6 else 0
+                    lx = h.x + (a.x - h.x) * tt
+                    print('DBG', i, s_, 'knee ahead by', round(k.x - lx, 4))
                 continue
             sc.render.filepath = os.path.join(OUT, f'{anim}_{dname}_{i}.png')
             bpy.ops.render.render(write_still=True)
