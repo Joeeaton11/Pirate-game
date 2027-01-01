@@ -515,7 +515,7 @@ const INTERACTS: Interact[] = [
         ? 'barrel'
         : k === 'palm'
         ? 'palm'
-        : k === 'bench'
+        : k === 'bench' || /(^|_)bench(_|$)/.test(k)   // bench_0.. and the p2_bench_<wood|stone>_<dir> benches
         ? 'bench'
         : k === 'well'
         ? 'well'
@@ -527,6 +527,24 @@ const INTERACTS: Interact[] = [
   }).filter((v): v is Interact => !!v),
   ...WORLD_BRIDGE_FISHING.map(([x, y], i) => ({ id: `bridge${i}`, kind: 'fish' as const, x, y, label: '🎣 Fish from the bridge' })),
 ];
+
+/** Where Scally sits on a bench (3D v3 sit pose: seat at knee height, boots on the ground), in island-relative
+ *  world units: his FEET position and the way he faces. p2_bench_*_<dir> benches face <dir> (the backrest is
+ *  on the far side); the older diagonal benches are treated as facing south. */
+export function benchSeat(it: Interact): { x: number; y: number; dir: 'n' | 'e' | 's' | 'w' } | null {
+  const idx = Number(it.id.split('@')[1]);
+  const slot = OBJ_SLOTS[idx];
+  if (!slot) return null;
+  const [aid, x, y, w] = slot;
+  const a = (OBJ_ASSETS as any)[aid];
+  const h = w * (a?.aspect ?? 1);
+  const m = /_(n|e|s|w)$/.exec(aid);
+  const dir = (m ? m[1] : 's') as 'n' | 'e' | 's' | 'w';
+  if (dir === 's') return { x, y: y + 0.2, dir };
+  if (dir === 'n') return { x, y: y - 1.1, dir };
+  if (dir === 'e') return { x: x + w * 0.38, y: y - h * 0.42, dir };
+  return { x: x - w * 0.38, y: y - h * 0.42, dir };
+}
 
 export function nearestInteract(rel: { x: number; y: number }, reach = 3.6): Interact | null {
   let best: Interact | null = null;

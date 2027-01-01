@@ -61,7 +61,7 @@ import { atCliff, districtAt, isShallow, PLAN_DOORS, PLAN_SOLIDS, surfaceAt } fr
 import { ArtSprites, treeTrunks, fenceRects } from '../blueprint/ArtSprites';
 import { ArtLife, SkyBirds } from '../blueprint/ArtLife';
 import { ArtInspector } from '../blueprint/ArtInspector';
-import { footingAt, FullMap, NameBoards, SquareLife, Interact, lockedShortcutRects, nearestInteract, ShortcutSprites, Townsfolk, WeatherMood, rainAmount } from '../blueprint/ArtWorld';
+import { footingAt, FullMap, NameBoards, SquareLife, Interact, lockedShortcutRects, nearestInteract, benchSeat, ShortcutSprites, Townsfolk, WeatherMood, rainAmount } from '../blueprint/ArtWorld';
 import { WORLD_SHORTCUTS } from '../blueprint/artWorld.generated';
 import { LIFE_SHORE } from '../blueprint/artLife.generated';
 import { addTimeOffset, CYCLE_SECONDS } from '../town/DayNight';
@@ -146,6 +146,9 @@ import {
   ANIM_FRAME_MS,
   WAVE_FRAMES,
   waveFramesFor,
+  attackFramesFor,
+  V3_ATTACK,
+  V3_SIT,
   CELEBRATE_FRAMES,
   ATTACK_FRAMES,
   SCALLY_PORTRAIT,
@@ -1175,6 +1178,8 @@ export default function MapScreen({ navigation }: Props) {
   // walkSpriteFrame cycles through that set's own frame count (a flat 12 for every direction as of
   // the 3rd-generation walk sheet) while isMoving.
   const [facingDir, setFacingDir] = useState<FacingDirection>('s');
+  const facingDirRef = useRef<FacingDirection>('s');
+  facingDirRef.current = facingDir;
   const [walkSpriteFrame, setWalkSpriteFrame] = useState(0);
   // The idle breathing loop's own frame counter, cycled by a separate, slower interval than the
   // walk cycle's — see IDLE_SOURCES' doc comment in scallySprites.ts for why this is safe now.
@@ -1310,6 +1315,8 @@ export default function MapScreen({ navigation }: Props) {
   // a light nudge trails a small wake, a full push trails the big one.
   const [dragIntensity, setDragIntensity] = useState(0);
   const isRunningRef = useRef(false);
+  // Sitting on a bench (3D sit loop) until he moves again; value = the way he faces on the seat.
+  const [sittingDir, setSittingDir] = useState<'n' | 'e' | 's' | 'w' | null>(null);
   // Continuous gentle sway while boarded and drifting (not actively sailing, not docked) —
   // stacks with walkBounce below so she never looks frozen sitting on open water.
   const shipIdleSway = useRef(new Animated.Value(0)).current;
@@ -1625,7 +1632,7 @@ export default function MapScreen({ navigation }: Props) {
       // instant cut. Also clears any showing emote outright — a duel starting is a harder interrupt
       // than ordinary movement, so it doesn't wait for the emote's own hold timer to finish.
       setScallyAttackFlash(null);
-      flashEmote(ATTACK_FRAMES, 0);
+      flashEmote(attackFramesFor(facingDirRef.current), 0);
       setTimeout(() => {
         setEmoteOverlay(null);
         fire();
@@ -1870,6 +1877,7 @@ export default function MapScreen({ navigation }: Props) {
   useFootsteps(isMoving && !blackPearlBoarded, stepKind, footing.steps ? 240 : 290, 0.45);
   onStepsRef.current = footing.steps;
 
+  if (isMoving && sittingDir) setTimeout(() => setSittingDir(null), 0);
   const isRunning =
     isMoving &&
     !!islandAtPoint(player) &&
@@ -4134,11 +4142,13 @@ export default function MapScreen({ navigation }: Props) {
                 const activePoseFrames = shoulder
                   ? SCALLY_CHEEKY_CLIMB
                   : scallyAttackFlash
-                  ? [scallyAttackFlash === 'attack' ? POSE_ATTACK : POSE_SWORD_READY]
+                  ? [V3_ATTACK[facingDir][scallyAttackFlash === 'attack' ? 5 : 1]]
                   : emoteOverlay
                   ? emoteOverlay.frames
                   : idleFlourish
                   ? idleFlourish.frames
+                  : sittingDir && !isMoving
+                  ? V3_SIT[sittingDir]
                   : isRunning
                   ? facingDir === 's' && !facingRight
                     ? RUN_S_MIRRORED
@@ -4154,6 +4164,8 @@ export default function MapScreen({ navigation }: Props) {
                   ? emoteFrame
                   : idleFlourish
                   ? idleFlourishFrame
+                  : sittingDir && !isMoving
+                  ? idleSpriteFrame
                   : isRunning
                   ? walkSpriteFrame
                   : isMoving
@@ -4400,7 +4412,7 @@ export default function MapScreen({ navigation }: Props) {
               },
             ]}
           >
-            <ArtSprites origin={ISLANDS.tortuga_cove.position} cam={camCoarse} occludeFor={player} feetY={player.y + PLAYER_FEET} />
+            <ArtSprites origin={ISLANDS.tortuga_cove.position} cam={camCoarse} occludeFor={sittingDir && sittingDir !== 'n' ? { x: player.x, y: player.y + PLAYER_FEET } : player} feetY={player.y + PLAYER_FEET} />
             {!overview && <SkyBirds origin={ISLANDS.tortuga_cove.position} cam={camCoarse} />}
             {SHOW_SOLIDS_DEBUG &&
               ART_SOLID_RECTS.filter((r) => Math.abs(r.l - cam.x) < 160 && Math.abs(r.t - cam.y) < 200).map((r, i) => (
@@ -4764,6 +4776,15 @@ export default function MapScreen({ navigation }: Props) {
               if (Math.random() < 0.6) { st.addResource('coconut', 1); showResourceToast('🥥 Thunk! A coconut drops.', 2200); }
               else showResourceToast('🌴 The fronds rustle. Nothing falls.', 1800);
             } else if (i.kind === 'bench') {
+              // 3D Scally sits down on the bench (feet on the ground in front of the seat, facing the bench's way)
+              const seat = benchSeat(i);
+              if (seat) {
+                const spot = { x: o.x + seat.x, y: o.y + seat.y - PLAYER_FEET };
+                playerRef.current = spot;
+                setPlayer(spot);
+                setFacingDir(seat.dir);
+                setSittingDir(seat.dir);
+              }
               addTimeOffset(CYCLE_SECONDS / 4);
               showResourceToast('🪑 You sit and watch the island go by… the hours slip past.', 2600);
             } else if (i.kind === 'well') {
@@ -5643,12 +5664,14 @@ const styles = StyleSheet.create({
   // Each frame in the active walk/idle/run/flourish set overlays the same box, absolutely
   // positioned so they all stack exactly on top of each other — only the active one's `opacity`
   // is 1. See the "ghosting" fix note on the player-sprite render.
+  // v3 frames are 297x315: the bottom 297x297 square fills the sprite box exactly as the v2 frames did, and the
+  // extra strip on top (cheer jump, raised arms) hangs above the box.
   playerSpriteFrame: {
     position: 'absolute',
-    top: 0,
+    top: `${(-18 / 297) * 100}%`,
     left: 0,
     width: '100%',
-    height: '100%',
+    height: `${(315 / 297) * 100}%`,
   },
   // Invisible, zero-footprint — exists purely so every Scally frame image gets mounted (and thus
   // decoded by the browser) well before it's ever actually needed. See the "ghosting" fix note.

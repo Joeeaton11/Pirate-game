@@ -167,6 +167,39 @@ for m in bpy.data.materials:
     mix.inputs['Fac'].default_value = LIT
     nt.links.new(em.outputs[0], mix.inputs[1]); nt.links.new(bs.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], outn.inputs['Surface'])
 
+# ---------- cutlass (only for the attack): a simple painted prop held in his right hand ----------
+if 'attack' in ANIMS:
+    import bmesh
+    def _flatmat(name, rgb):
+        m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree
+        bs = nt.nodes['Principled BSDF']; bs.inputs['Base Color'].default_value = (*rgb, 1); bs.inputs['Roughness'].default_value = 0.5
+        em = nt.nodes.new('ShaderNodeEmission'); em.inputs['Color'].default_value = (*rgb, 1)
+        mx = nt.nodes.new('ShaderNodeMixShader'); mx.inputs['Fac'].default_value = LIT
+        outn = nt.nodes['Material Output']
+        nt.links.new(em.outputs[0], mx.inputs[1]); nt.links.new(bs.outputs[0], mx.inputs[2]); nt.links.new(mx.outputs[0], outn.inputs['Surface'])
+        return m
+    _a = Vector((0.9, 0.45, 0)).normalized(); _b = Vector((-0.45, 0.9, 0)).normalized(); _c = Vector((0, 0, 1))
+    def _box(bm, p0, p1, w0, w1, t):
+        vs = []
+        for p, w in ((p0, w0), (p1, w1)):
+            for sb, sc_ in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                vs.append(bm.verts.new(p + _b * (sb * w / 2) + _c * (sc_ * t / 2)))
+        f = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+        return [bm.faces.new([vs[i] for i in q]) for q in f]
+    _sw = bpy.data.objects.new('cutlass', bpy.data.meshes.new('cutlass')); sc.collection.objects.link(_sw)
+    _bm = bmesh.new()
+    _grip = _box(_bm, -0.035 * _a, 0.03 * _a, 0.022, 0.022, 0.022)
+    _guard = _box(_bm, 0.03 * _a - _c * 0.0, 0.045 * _a, 0.075, 0.075, 0.03)
+    _blade = _box(_bm, 0.045 * _a, 0.32 * _a, 0.036, 0.016, 0.007)
+    _tip = _box(_bm, 0.32 * _a, 0.35 * _a, 0.016, 0.002, 0.006)
+    _bm.to_mesh(_sw.data); _bm.free()
+    for _m in (_flatmat('grip', (0.25, 0.12, 0.05)), _flatmat('guard', (0.85, 0.6, 0.15)), _flatmat('blade', (0.78, 0.8, 0.84))):
+        _sw.data.materials.append(_m)
+    _pl = _sw.data.polygons
+    for k_, pol in enumerate(_pl): pol.material_index = 0 if k_ < 6 else (1 if k_ < 12 else 2)
+    _sw.parent = rig; _sw.parent_type = 'BONE'; _sw.parent_bone = 'forearm.R'
+    _sw.location = (0, -0.01, 0)      # bone-parented objects sit at the bone's tail (his hand); nudge into the fist
+
 # ---------- camera (fixed for every frame), light, render ----------
 ELEV = math.radians(float(os.environ.get('ELEV', 16)))
 size = float(os.environ.get('FRAME', (z.max() - GROUND) * 1.3))
@@ -441,6 +474,47 @@ def pose(anim, i, n):
         limb('upperarm.' + wv, fwd=float(os.environ.get('WAVE_UF', 0.35)) + 0.9 * kside, side=sg * (float(os.environ.get('WAVE_US', 1.9)) - 0.8 * kside))
         limb('forearm.' + wv, fwd=float(os.environ.get('WAVE_FF', 0.0)), side=sg * (float(os.environ.get('WAVE_FS', 1.3)) + 0.38 * w))
         limb('upperarm.' + rs, fwd=0.05, side=-sg * 0.12); limb('forearm.' + rs, fwd=0.4)
+    elif anim == 'cheer':
+        # Victory, like the game's celebrate: dip, jump with a fist punched up, land and hold it there, grinning.
+        t = i / n
+        keys = [(0.0, 0.0, 0), (0.1, -0.03, 0.3), (0.2, -0.055, 0.4), (0.3, 0.07, 1.0), (0.4, 0.11, 1.0), (0.5, 0.08, 1.0),
+                (0.6, -0.035, 1.0), (0.7, 0.0, 1.0), (0.8, 0.008, 1.0), (0.9, 0.0, 1.0), (1.0, 0.0, 1.0)]
+        k0 = max(k for k in keys if k[0] <= t + 1e-9); k1 = keys[keys.index(k0) + 1]
+        u = (t - k0[0]) / (k1[0] - k0[0]); hz = k0[1] + (k1[1] - k0[1]) * u; fist = k0[2] + (k1[2] - k0[2]) * u
+        air = max(0.0, hz)
+        P['hips'].location = (0, hz, 0)
+        for s_, sg in (('L', 1), ('R', -1)):
+            TGT[s_].location = (CX + 0.01, sg * LEG_Y, ANKLE_Z + air * (0.9 if i in (4,) else 0.8))
+        crouch = max(0.0, -hz) / 0.055
+        P['spine'].rotation_euler = Euler((0, 0, -0.12 * crouch + 0.05 * (1 - crouch) * fist))
+        P['chest'].rotation_euler = Euler((-0.05 * fist, 0.0, -0.1 * crouch + 0.06 * fist))
+        P['head'].rotation_euler = Euler((0.05 * fist, 0, 0.12 * fist))
+        limb('upperarm.R', fwd=float(os.environ.get('CH_UF', -0.5)) * fist - 0.3 * crouch, side=-(0.15 + float(os.environ.get('CH_US', 2.4)) * fist))
+        limb('forearm.R', fwd=0.2 + 0.4 * (1 - fist), side=-float(os.environ.get('CH_FS', 0.3)) * fist)
+        limb('upperarm.L', fwd=-0.3 * crouch + 0.1, side=0.25 + 0.35 * fist)
+        limb('forearm.L', fwd=0.5)
+    elif anim == 'attack':
+        # Cutlass slash, like the game's attack: draw to guard, wind up over the shoulder, lunge and slash, follow through.
+        P_ = [  # upper fwd, upper side, fore fwd, chest twist, lunge (0-1)
+            (0.1, -0.35, 0.9, 0.0, 0.0),
+            (0.7, -0.25, 1.2, -0.1, 0.2),
+            (2.0, -0.35, 1.3, -0.35, 0.3),
+            (2.6, -0.3, 1.1, -0.45, 0.35),
+            (1.5, -0.2, 0.3, 0.25, 0.9),
+            (1.0, -0.25, 0.15, 0.35, 1.0),
+            (0.6, -0.45, 0.35, 0.3, 0.9),
+            (0.6, -0.3, 0.8, 0.1, 0.6),
+        ]
+        uf, us, ff, tw, lg = P_[i % len(P_)]
+        TGT['R'].location = (CX + 0.02 + 0.13 * lg, -LEG_Y * 1.15, ANKLE_Z)
+        TGT['L'].location = (CX - 0.03 - 0.07 * lg, LEG_Y * 1.1, ANKLE_Z)
+        P['hips'].location = (0.03 * lg, -0.018 - 0.035 * lg, 0)
+        P['hips'].rotation_euler = Euler((0, tw * 0.4, 0))
+        P['spine'].rotation_euler = Euler((0, tw * 0.3, -0.12 * lg))
+        P['chest'].rotation_euler = Euler((0, tw * 0.5, -0.1 * lg))
+        P['head'].rotation_euler = Euler((0, -tw * 0.9, 0.08 * lg))
+        limb('upperarm.R', fwd=uf, side=us); limb('forearm.R', fwd=ff)
+        limb('upperarm.L', fwd=-0.35 * lg, side=0.45 + 0.2 * lg); limb('forearm.L', fwd=0.6)
     elif anim == 'sit':
         # Sitting on a bench / barrel (the seat comes from the map prop), like the game's sitting_barrel
         # flourish: thighs level, shins hanging, boots swinging a little out of time, hands resting on the seat.
@@ -465,7 +539,7 @@ def pose(anim, i, n):
     rest(); b, r = TESTS[i]; P[b].rotation_euler = Euler(r)
 HALF_STEP = float(os.environ.get('HALF_STEP', 0.74 * 0.96 * LMAX))
 STANCE_WALK, STANCE_RUN = 0.5, 0.27
-FRAMES = dict(walk=int(os.environ.get('WALK_FRAMES', 10)), run=10, idle=8, wave=8, sit=8, test=len(TESTS))
+FRAMES = dict(walk=int(os.environ.get('WALK_FRAMES', 10)), run=10, idle=8, wave=8, sit=8, cheer=10, attack=8, test=len(TESTS))
 for anim in ANIMS:
     n = FRAMES[anim]
     for dname in DIRS:

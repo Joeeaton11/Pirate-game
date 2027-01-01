@@ -149,8 +149,10 @@ const CHATTER: Record<string, string[]> = {
 };
 
 /** Scally and Cheeky in rooms, in room units (a painted room is 360 across; its door ~45 wide). */
-const ROOM_SCALLY_W = 40;
-const ROOM_SCALLY_H = ROOM_SCALLY_W * (128 / 112);
+// v3 (3D) frames are 297x315 with the figure 245px tall: this keeps him the same height indoors as the v2 art
+// (which was a 112x128 canvas 40 wide) and his feet in the same place.
+const ROOM_SCALLY_W = 45.7;
+const ROOM_SCALLY_H = ROOM_SCALLY_W * (315 / 297);
 const ROOM_CHEEKY = 22;
 /** Room units walked per walk frame (keeps the stride matched to his speed, like outdoors). */
 const ROOM_UNITS_PER_FRAME = 4.2;

@@ -46,8 +46,8 @@
 export type FacingDirection = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
 // v3 (2027-01-01): the 3D Scally, rendered and pixelated (tools/char3d). Walk, run and idle below now use
 // these; the v2 arrays are kept for reference. Walk/run frames step by distance travelled (see MapScreen).
-import { V3_WALK, V3_RUN, V3_IDLE, V3_WAVE, V3_SIT, V3_ALL } from './scally3d.generated';
-export { V3_SIT, V3_ALL };
+import { V3_WALK, V3_RUN, V3_IDLE, V3_WAVE, V3_SIT, V3_CHEER, V3_ATTACK, V3_ALL } from './scally3d.generated';
+export { V3_SIT, V3_ATTACK, V3_ALL };
 
 /** Every direction now has exactly 12 real frames (see header note) — no more per-direction
  * variance, so this is both the shared upper bound for MapScreen's walk-frame counter and each
@@ -620,7 +620,9 @@ export const WAVE_FRAMES_V2 = [
     require('../../assets/sprites/scally/v2/px6/wave_8.png'),
     require('../../assets/sprites/scally/v2/px6/wave_9.png'),
   ];
-export const CELEBRATE_FRAMES = [
+/** 3D victory cheer (dip, jump with a fist punched up, land and hold it), facing the camera. */
+export const CELEBRATE_FRAMES: any[] = V3_CHEER.s;
+export const CELEBRATE_FRAMES_V2 = [
     require('../../assets/sprites/scally/v2/px6/celebrate_0.png'),
     require('../../assets/sprites/scally/v2/px6/celebrate_1.png'),
     require('../../assets/sprites/scally/v2/px6/celebrate_2.png'),
@@ -632,7 +634,12 @@ export const CELEBRATE_FRAMES = [
     require('../../assets/sprites/scally/v2/px6/celebrate_8.png'),
     require('../../assets/sprites/scally/v2/px6/celebrate_9.png'),
   ];
-export const ATTACK_FRAMES = [
+/** 3D cutlass slash for the way he's facing, each frame held for two ticks. */
+export function attackFramesFor(dir: FacingDirection): any[] {
+  return V3_ATTACK[dir].flatMap((f: any) => [f, f]);
+}
+export const ATTACK_FRAMES: any[] = attackFramesFor('e');
+export const ATTACK_FRAMES_V2 = [
     require('../../assets/sprites/scally/v2/px6/attack_0.png'),
     require('../../assets/sprites/scally/v2/px6/attack_1.png'),
     require('../../assets/sprites/scally/v2/px6/attack_2.png'),
