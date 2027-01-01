@@ -42,6 +42,33 @@ for f in files:
             if dk >= 0.45 * len(v): c = np.argmax(np.where(dark, cnt, -1))
             else: c = np.argmax(cnt)
             out[yy, xx, :3] = pal[c]; out[yy, xx, 3] = 255
+    # face pass: crisp hand-style eyes and smile placed where the 3D face features landed in this frame
+    jf = f[:-4] + '.json'
+    if os.path.exists(jf):
+        import json
+        F = json.load(open(jf))
+        def put(x, y, c):
+            if 0 <= y < h and 0 <= x < w and out[y, x, 3]: out[y, x, :3] = c
+        IRIS, HI, SMILE = (40, 22, 14), (255, 255, 255), (120, 52, 36)
+        for k in ('eyeL', 'eyeR'):
+            if k not in F: continue
+            x, y, fac = F[k]; x = int(round(x / B - 0.5)); y = int(round(y / B - 0.5))
+            if fac < 0.25: continue
+            wide = 2 if fac > 0.6 else 1
+            for yy in (y - 1, y, y + 1):
+                for xx in range(x - (wide - 1), x + 1): put(xx, yy, IRIS)
+            put(x - (wide - 1), y - 1, HI)          # shine, top corner
+        if 'mouth' in F and F['mouth'][2] > 0.2:
+            mx, my, _ = F['mouth']; mx = int(round(mx / B - 0.5)); my = int(round(my / B - 0.5))
+            pts = [(mx, my)]
+            for k in ('mouthL', 'mouthR'):
+                if k in F and F[k][2] > 0.15:
+                    cx_, cy_ = int(round(F[k][0] / B - 0.5)), int(round(F[k][1] / B - 0.5))
+                    pts.append((cx_, cy_))
+                    # fill between the corner and the centre along the bottom, so it reads as a smile
+                    step = 1 if cx_ > mx else -1
+                    for xx in range(mx, cx_, step): pts.append((xx, my))
+            for (xx, yy) in pts: put(xx, yy, SMILE)
     m = out[..., 3] > 0
     ol = binary_dilation(m, structure=np.ones((3, 3))) & ~m
     out[ol, :3] = OUT; out[ol, 3] = 255

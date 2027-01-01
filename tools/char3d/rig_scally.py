@@ -60,6 +60,15 @@ for s, f in (('L', left), ('R', 1 - left)):
     W['upperarm.' + s] = arm * f * (1 - lower); W['forearm.' + s] = arm * f * lower
     W['thigh.' + s] = leg * f * (1 - shin); W['shin.' + s] = leg * f * shin * (1 - footp); W['foot.' + s] = leg * f * footp
 
+# ---------- face feature points (for the pixel face pass) ----------
+# Measured on a straight-on front render of this model: eye centres, mouth centre and corners (y across, z up).
+FEAT = dict(eyeR=(-0.072, 0.283), eyeL=(0.072, 0.283), mouth=(0.0, 0.189), mouthR=(-0.05, 0.196), mouthL=(0.05, 0.196))
+FPTS = {}
+dg = bpy.context.evaluated_depsgraph_get()
+for k, (fy, fz) in FEAT.items():
+    hit, loc, nrm, *_ = sc.ray_cast(dg, Vector((2.0, fy, fz)), Vector((-1, 0, 0)))
+    if hit: FPTS[k] = (Vector(loc), Vector(nrm))
+
 # ---------- armature ----------
 arm_d = bpy.data.armatures.new('rig'); rig = bpy.data.objects.new('rig', arm_d); sc.collection.objects.link(rig)
 bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
@@ -239,4 +248,15 @@ for anim in ANIMS:
                 continue
             sc.render.filepath = os.path.join(OUT, f'{anim}_{dname}_{i}.png')
             bpy.ops.render.render(write_still=True)
+            bpy.context.view_layer.update()
+            from bpy_extras.object_utils import world_to_camera_view
+            import json
+            hb = rig.pose.bones['head']; Mh = rig.matrix_world @ hb.matrix @ hb.bone.matrix_local.inverted()
+            camdir = cam.matrix_world.to_quaternion() @ Vector((0, 0, -1))
+            feats = {}
+            for k, (pt, nr) in FPTS.items():
+                w_ = Mh @ pt; n_ = (Mh.to_3x3() @ nr).normalized()
+                u, v, _d = world_to_camera_view(sc, cam, w_)
+                feats[k] = [u * RES, (1 - v) * RES, float(-n_.dot(camdir))]
+            json.dump(feats, open(os.path.join(OUT, f'{anim}_{dname}_{i}.json'), 'w'))
 print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(2 * HALF_STEP / STANCE_WALK, 4), 'frames', FRAMES['walk'], 'run: per cycle', round(2 * HALF_STEP * 1.35 / STANCE_RUN, 4))
