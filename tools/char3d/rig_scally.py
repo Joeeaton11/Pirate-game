@@ -191,7 +191,7 @@ def _load_gait(name):
     return G
 GAITS = dict(walk=_load_gait('walk_cycle.json'))
 RUN = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mocap', 'run_cycle.json')))['samples']
-RUN_TH = float(os.environ.get('RUN_THIGH', 1.7)); RUN_KN = float(os.environ.get('RUN_KNEE', 1.2))
+RUN_TH = float(os.environ.get('RUN_THIGH', 2.0)); RUN_KN = float(os.environ.get('RUN_KNEE', 1.2))
 RUN_ARM = float(os.environ.get('RUN_ARM', 1.8))
 # Run = animator's key poses (contact > down > push-off > flight/peak) with the shapes and timing taken from the mocap:
 #  - each foot is on the ground for RUN_ST of the cycle and sweeps back at a constant speed (no sliding)
@@ -200,7 +200,9 @@ RUN_ARM = float(os.environ.get('RUN_ARM', 1.8))
 #    heel kicks up behind, knee drives forward, then the foot reaches for the next landing
 RUN_ST = float(os.environ.get('RUN_ST', 0.32))          # fraction of the cycle a foot is on the ground
 RUN_X = float(os.environ.get('RUN_X', 0.65)) * LMAX      # foot lands this far ahead of the hip (and leaves this far behind)
-RUN_R = 0.98 * LMAX; RUN_DOWN = 0.05 * LMAX; RUN_PEAK = float(os.environ.get('RUN_PEAK', 0.08)) * LMAX
+RUN_R = 0.98 * LMAX; RUN_DOWN = float(os.environ.get('RUN_DOWN', 0.1)) * LMAX; RUN_PEAK = float(os.environ.get('RUN_PEAK', 0.24)) * LMAX
+RUN_NARROW = float(os.environ.get('RUN_NARROW', 0.55)); RUN_SWAY = float(os.environ.get('RUN_SWAY', 0.03))
+RUN_ROLL = float(os.environ.get('RUN_ROLL', 3.0)); RUN_CROSS = float(os.environ.get('RUN_CROSS', 0.3))
 _NR = len(RUN)
 def _ank(t_, kn):
     sh = t_ - kn
@@ -262,23 +264,28 @@ def pose_run(i, n):
     hip_z = ANKLE_Z + _hip_h(t)
     for s_, sg in (('L', 1), ('R', -1)):
         x_, z_, pitch = _leg(s_, t)
-        TGT[s_].location = (CX + x_, sg * LEG_Y, ANKLE_Z + z_)
+        # runners land close to the centre line and open out as the foot swings through (reads clearly from the front)
+        narrow = RUN_NARROW + (1 - RUN_NARROW) * min(1.0, z_ / 0.05)
+        TGT[s_].location = (CX + x_, sg * LEG_Y * narrow, ANKLE_Z + z_)
         P['foot.' + s_].rotation_euler = Euler((pitch - _m0['pitch'], 0, 0))
-    P['hips'].location = (0, hip_z - HIP_Z, 0)
+    # weight shifts over the landing foot (right lands at t=0, left at t=0.5); hips location z is sideways (= -y)
+    P['hips'].location = (0, hip_z - HIP_Z, RUN_SWAY * math.cos(2 * math.pi * t))
     fi = _mframe('R', t % 1.0)
     # mocap yaw is + when the LEFT side is forward; a + y turn on this rig brings the RIGHT side forward, so flip it
     yp = -(_samp(fi, 'yaw_p') - _m0['yaw_p']); rp = _samp(fi, 'roll_p') - _m0['roll_p']; ys = -(_samp(fi, 'yaw_s') - _m0['yaw_s'])
     lean = _samp(fi, 'lean') + float(os.environ.get('RUN_LEAN', 0.22))
+    rp *= RUN_ROLL
     P['hips'].rotation_euler = Euler((rp, yp * 1.3, 0))
     twist = (ys - yp) * 1.3
     P['spine'].rotation_euler = Euler((-rp * 0.5, twist * 0.4, -lean * 0.45))
     P['chest'].rotation_euler = Euler((-rp * 0.4, twist * 0.6, -lean * 0.55))
-    P['head'].rotation_euler = Euler((0, -(yp * 1.3 + twist) * 0.7, lean * 0.8))
+    P['head'].rotation_euler = Euler((-rp * 0.1, -(yp * 1.3 + twist) * 0.7, lean * 0.8))
     for s_, sg in (('L', 1), ('R', -1)):
         # runner's arm pump: elbows bent about 90 degrees, hands swing from the hip up to chest height,
         # timing from the mocap swing (normalised), amplitude set for a clear pump at his size
         swn = (_samp(fi, 'arm' + s_, 0) - _m0['arm' + s_]) / _ARMAMP[s_]
-        limb('upperarm.' + s_, fwd=RUN_ARM * 0.42 * swn - 0.12, side=0.24 * sg)
+        # hands swing slightly in towards the middle on the way forward, out on the way back
+        limb('upperarm.' + s_, fwd=RUN_ARM * 0.42 * swn - 0.12, side=sg * (0.24 - RUN_CROSS * swn))
         limb('forearm.' + s_, fwd=1.5 + 0.4 * max(0.0, swn))
 
 # per move: stride stretch, arm swing boost, base forward lean, how far he travels per cycle (in leg lengths, measured
