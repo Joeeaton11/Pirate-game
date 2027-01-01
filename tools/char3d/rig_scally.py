@@ -28,7 +28,7 @@ x, y, z = p[:, 0], p[:, 1], p[:, 2]
 # ---------- landmarks (this model: feet z=-0.5, coat hem -0.30, shoulders -0.06, neck 0.06) ----------
 GROUND = z.min()
 HIP_Z = float(os.environ.get('HIP_Z', -0.31))
-ANKLE_Z = GROUND + 0.05
+ANKLE_Z = GROUND + float(os.environ.get('ANKLE_H', 0.05))
 KNEE_Z = float(os.environ.get('KNEE_Z', (HIP_Z + ANKLE_Z) / 2))
 SHO_Z, ELB_Z, HAND_Z = -0.06, -0.17, -0.29
 NECK_Z = float(os.environ.get('NECK_Z', 0.065))
@@ -55,7 +55,7 @@ shin = 1 - ss(KNEE_Z - 0.02, KNEE_Z + 0.02, z)
 chest = ss(-0.22, -0.12, z)
 W['head'] = head
 W['chest'] = body * chest; W['hips'] = body * (1 - chest)
-footp = 1 - ss(ANKLE_Z - 0.008, ANKLE_Z + 0.012, z)   # the boot's foot, kept flat on the ground
+footp = np.zeros_like(z) if not os.environ.get('FOOT_BONE') else 1 - ss(ANKLE_Z - 0.008, ANKLE_Z + 0.012, z)   # boots move as one piece with the shin (a separate foot sheared the boot)
 for s, f in (('L', left), ('R', 1 - left)):
     W['upperarm.' + s] = arm * f * (1 - lower); W['forearm.' + s] = arm * f * lower
     W['thigh.' + s] = leg * f * (1 - shin); W['shin.' + s] = leg * f * shin * (1 - footp); W['foot.' + s] = leg * f * footp
