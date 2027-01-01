@@ -61,6 +61,7 @@ import { atCliff, districtAt, isShallow, PLAN_DOORS, PLAN_SOLIDS, surfaceAt } fr
 import { ArtSprites, treeTrunks, fenceRects } from '../blueprint/ArtSprites';
 import { ArtLife, SkyBirds } from '../blueprint/ArtLife';
 import { ArtInspector } from '../blueprint/ArtInspector';
+import { C3_HOP, C3_IDLE, C3_CELEBRATE, C3_PERCH, C3_ALL, C3_CANVAS, C3_FEET } from '../data/cheeky3d.generated';
 import { footingAt, FullMap, NameBoards, SquareLife, Interact, lockedShortcutRects, nearestInteract, benchSeat, ShortcutSprites, Townsfolk, WeatherMood, rainAmount } from '../blueprint/ArtWorld';
 import { WORLD_SHORTCUTS } from '../blueprint/artWorld.generated';
 import { LIFE_SHORE } from '../blueprint/artLife.generated';
@@ -488,7 +489,7 @@ const SHOW_BUILDINGS = false;
 // layers above, so it can be flipped off on its own to compare against the old layer rebuild.
 const SHOW_TORTUGA_V2 = true;
 const SHOW_OLD_IDLE_FLOURISHES = false;
-const SHOW_2D_SHOULDER_CLIMB = false;
+const SHOW_2D_SHOULDER_CLIMB = true; // now the 3D Cheeky climb (drawn over Scally), not the old 2D sprite
 
 /** Every Tortuga v2 sprite (buildings, houses, street props) as one list sorted by its ground line
  * (bottom edge), so nearer things overlap farther ones correctly. Static — built once. Sprites are
@@ -1220,7 +1221,7 @@ export default function MapScreen({ navigation }: Props) {
   // so he follows the actual route walked (round corners, along streets) instead of cutting across.
   const cheekyCrumbsRef = useRef<{ x: number; y: number }[]>([]);
   const cheekyPrevRef = useRef<{ x: number; y: number } | null>(null);
-  const cheekyDirRef = useRef<'e' | 'w' | 's' | 'n'>('e');
+  const cheekyDirRef = useRef<FacingDirection>('e');
   // Cheeky's own slow clock for his sitting idle loop.
   const [cheekyTick, setCheekyTick] = useState(0);
   useEffect(() => {
@@ -1264,7 +1265,7 @@ export default function MapScreen({ navigation }: Props) {
       const dx = pos.x - prev.x;
       const dy = pos.y - prev.y;
       if (Math.hypot(dx, dy) > 0.05) {
-        cheekyDirRef.current = Math.abs(dy) > Math.abs(dx) * 1.3 ? (dy > 0 ? 's' : 'n') : dx < 0 ? 'w' : 'e';
+        cheekyDirRef.current = headingFromVector(dx, dy);
       }
     }
     cheekyPrevRef.current = pos;
@@ -4041,38 +4042,29 @@ export default function MapScreen({ navigation }: Props) {
                 pointerEvents="none"
                 style={{
                   position: 'absolute',
-                  left: cheeky.x - CHEEKY_SIZE / 2,
-                  // Feet on the same ground line as Scally's (his box is centred on the player).
-                  top: cheeky.y + PLAYER_SIZE / ZOOM / 2 - CHEEKY_SIZE,
-                  width: CHEEKY_SIZE,
-                  height: CHEEKY_SIZE,
+                  left: cheeky.x - C3_CANVAS / 2,
+                  // 3D Cheeky: his feet (C3_FEET down his canvas) on the same ground line as Scally's boots.
+                  top: cheeky.y + PLAYER_FEET - C3_CANVAS * C3_FEET,
+                  width: C3_CANVAS,
+                  height: C3_CANVAS,
                 }}
               >
                 {/* Same opacity-toggle trick as Scally's own frames (see the "ghosting" note on the
                     player sprite): every frame stays mounted and decoded, only one is visible. */}
                 {(() => {
                   const celebrating = emoteOverlay?.frames === CELEBRATE_FRAMES;
-                  const active = celebrating
-                    ? CHEEKY_CELEBRATE
-                    : isMoving
-                    ? CHEEKY_HOP[cheeky.dir]
-                    : CHEEKY_IDLE;
+                  const active = celebrating ? C3_CELEBRATE : isMoving ? C3_HOP[cheeky.dir] : C3_IDLE[cheeky.dir];
                   const idx = celebrating
-                    ? Math.min(Math.round((emoteFrame * CHEEKY_CELEBRATE.length) / CELEBRATE_FRAMES.length), CHEEKY_CELEBRATE.length - 1)
+                    ? Math.min(Math.round((emoteFrame * C3_CELEBRATE.length) / CELEBRATE_FRAMES.length), C3_CELEBRATE.length - 1)
                     : isMoving
                     ? walkSpriteFrame % active.length
                     : cheekyTick % active.length;
-                  return CHEEKY_V2_ALL.slice(0, 8 * 4 + CHEEKY_IDLE.length + CHEEKY_CELEBRATE.length).map((src, i) => (
+                  return active.map((src: any, i: number) => (
                     <RNImage
                       key={`cheeky-${i}`}
                       source={src}
                       resizeMode="contain"
-                      style={{
-                        position: 'absolute',
-                        width: CHEEKY_SIZE,
-                        height: CHEEKY_SIZE,
-                        opacity: src === active[idx] ? 1 : 0,
-                      }}
+                      style={{ position: 'absolute', width: C3_CANVAS, height: C3_CANVAS, opacity: i === idx ? 1 : 0 }}
                     />
                   ));
                 })()}
@@ -4099,7 +4091,7 @@ export default function MapScreen({ navigation }: Props) {
                 triggers a flourish in) that direction. 0-size and non-interactive — exists purely
                 to force an early decode. See the "ghosting" fix note below. */}
             <View style={styles.preloadFrames} pointerEvents="none">
-              {[...ALL_SCALLY_MAP_FRAMES, ...CHEEKY_V2_ALL, ...SHIP_3D_FRAMES, ...SHIP_3D_FULL_FRAMES].map((frameSource, i) => (
+              {[...ALL_SCALLY_MAP_FRAMES, ...C3_ALL, ...SHIP_3D_FRAMES, ...SHIP_3D_FULL_FRAMES].map((frameSource, i) => (
                 <RNImage key={i} source={frameSource} style={styles.preloadFrame} />
               ))}
             </View>
@@ -4139,9 +4131,7 @@ export default function MapScreen({ navigation }: Props) {
               // (preloading every direction's frames up front so even a fresh direction change never
               // re-triggers a first-time-decode).
               (() => {
-                const activePoseFrames = shoulder
-                  ? SCALLY_CHEEKY_CLIMB
-                  : scallyAttackFlash
+                const activePoseFrames = scallyAttackFlash
                   ? [V3_ATTACK[facingDir][scallyAttackFlash === 'attack' ? 5 : 1]]
                   : emoteOverlay
                   ? emoteOverlay.frames
@@ -4154,11 +4144,7 @@ export default function MapScreen({ navigation }: Props) {
                     ? RUN_S_MIRRORED
                     : RUN_SOURCES_BY_DIR[facingDir]
                   : scallySpriteFrames(facingDir, isMoving);
-                const activeFrameIndex = shoulder
-                  ? shoulder === 'riding'
-                    ? SCALLY_CHEEKY_CLIMB.length - 1
-                    : climbFrame
-                  : scallyAttackFlash
+                const activeFrameIndex = scallyAttackFlash
                   ? 0
                   : emoteOverlay
                   ? emoteFrame
@@ -4179,6 +4165,38 @@ export default function MapScreen({ navigation }: Props) {
                     style={[styles.playerSprite, { transform: [{ translateY: walkBounce }] }]}
                   >
                     <View pointerEvents="none" style={styles.playerShadow} />
+                    {shoulder && (() => {
+                      // 3D Cheeky scampers from where he sat up onto Scally's left shoulder (screen right, Scally
+                      // faces the camera), then sits there. Positions are world units from Scally's centre.
+                      const SH = { x: 2.4, y: PLAYER_FEET - 7.8 };          // his seat on the shoulder
+                      const PSB = PLAYER_SIZE * 1.5 * 1.15;                   // this view is the sprite box, centred on Scally
+                      const from = { x: cheeky.x - player.x, y: cheeky.y - player.y + PLAYER_FEET };
+                      const n = SCALLY_CHEEKY_CLIMB.length - 1;
+                      const t = shoulder === 'riding' ? 1 : Math.min(1, climbFrame / n);
+                      const e = t * t * (3 - 2 * t);
+                      const at = { x: from.x + (SH.x - from.x) * e, y: from.y + (SH.y - from.y) * e - 4 * Math.sin(Math.PI * e) };
+                      const dir = headingFromVector(SH.x - from.x, SH.y - from.y);
+                      const frames = shoulder === 'riding' || t > 0.85 ? C3_PERCH : C3_HOP[dir];
+                      const idx = shoulder === 'riding' || t > 0.85 ? cheekyTick % C3_PERCH.length : climbFrame % frames.length;
+                      const box = C3_CANVAS * ZOOM;
+                      return (
+                        <View
+                          pointerEvents="none"
+                          style={{
+                            position: 'absolute',
+                            zIndex: 2,
+                            left: PSB / 2 + at.x * ZOOM - box / 2,
+                            top: PSB / 2 + at.y * ZOOM - box * C3_FEET,
+                            width: box,
+                            height: box,
+                          }}
+                        >
+                          {frames.map((src: any, i: number) => (
+                            <RNImage key={`c3s-${i}`} source={src} resizeMode="contain" style={{ position: 'absolute', width: box, height: box, opacity: i === idx ? 1 : 0 }} />
+                          ))}
+                        </View>
+                      );
+                    })()}
                     {activePoseFrames.map((frameSource, i) => (
                       <RNImage
                         key={i}
