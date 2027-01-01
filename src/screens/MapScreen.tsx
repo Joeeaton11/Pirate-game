@@ -145,6 +145,7 @@ import {
   RUN_S_MIRRORED,
   ANIM_FRAME_MS,
   WAVE_FRAMES,
+  waveFramesFor,
   CELEBRATE_FRAMES,
   ATTACK_FRAMES,
   SCALLY_PORTRAIT,
@@ -422,16 +423,22 @@ function hazardSpeedFactor(p: { x: number; y: number }) {
 // Measured from the frames: in walk_e a planted boot travels ~10 sprite px per frame, and one sprite
 // px is ~0.115 world units (128px canvas drawn 14.7 units tall) — so ~1.2 units/frame keeps the
 // planted foot still on the ground. Slightly longer here so he doesn't look like he's pedalling.
-const WALK_UNITS_PER_FRAME = 1.5;
-const RUN_UNITS_PER_FRAME = 2.3;
+// v3 (3D Scally, 2027-01-01): measured from the rig — one 10-frame walk cycle carries him 0.7236 model units
+// and one run cycle 1.0315; his 1.2343-unit figure is drawn 12.1 world units tall (same as v2), so
+// 9.8 world units per model unit. Stepping exactly this far per frame keeps the planted foot still.
+const WALK_UNITS_PER_FRAME = 0.71;
+const RUN_UNITS_PER_FRAME = 1.01;
 /** Never step faster than this (ms per frame), so a fast drag can't blur his legs. */
-const MIN_STRIDE_FRAME_MS = 55;
+const MIN_STRIDE_FRAME_MS = 33;
 /** Drag past this fraction of the joystick and Scally runs instead of walks. */
 const RUN_DRAG_THRESHOLD = 0.62;
-const ON_PATH_SPEED = 45; // world units per second — walking an actual street/path
+// Slower walk + a run (user's choice for the 3D Scally): a walk fast enough to keep the planted foot still
+// at ~25 frames a second, and a run for big joystick drags (RUN_SPEED_FACTOR) or when heat is high.
+const ON_PATH_SPEED = 18; // world units per second — walking an actual street/path
+const RUN_SPEED_FACTOR = 1.65;
 // Cutting across open grass/scenery instead of following a street reads as harder going, and
 // nudges players toward the authored street network instead of beelining through decor.
-const OFF_PATH_SPEED = 26; // world units per second
+const OFF_PATH_SPEED = 11; // world units per second
 // How close to a street segment counts as "on it" — half the widest street's drawn stroke (16
 // world units on the minimap) plus a little slack, so walking isn't punished for being a few
 // pixels off dead-center of the line.
@@ -477,6 +484,7 @@ const SHOW_BUILDINGS = false;
 // layers above, so it can be flipped off on its own to compare against the old layer rebuild.
 const SHOW_TORTUGA_V2 = true;
 const SHOW_OLD_IDLE_FLOURISHES = false;
+const SHOW_2D_SHOULDER_CLIMB = false;
 
 /** Every Tortuga v2 sprite (buildings, houses, street props) as one list sorted by its ground line
  * (bottom edge), so nearer things overlap farther ones correctly. Static — built once. Sprites are
@@ -1300,6 +1308,7 @@ export default function MapScreen({ navigation }: Props) {
   // How far the joystick is pushed (0-1 past the deadzone), used to scale the wake's size —
   // a light nudge trails a small wake, a full push trails the big one.
   const [dragIntensity, setDragIntensity] = useState(0);
+  const isRunningRef = useRef(false);
   // Continuous gentle sway while boarded and drifting (not actively sailing, not docked) —
   // stacks with walkBounce below so she never looks frozen sitting on open water.
   const shipIdleSway = useRef(new Animated.Value(0)).current;
@@ -1863,6 +1872,7 @@ export default function MapScreen({ navigation }: Props) {
     isMoving &&
     !!islandAtPoint(player) &&
     (heat > RUN_HEAT_THRESHOLD * 100 || dragIntensity > RUN_DRAG_THRESHOLD); // big drag = run
+  isRunningRef.current = isRunning;
 
   // Cycles Captain Scally's sprite through its 12-frame walk cycle while moving, AND bobs him
   // vertically, off the exact same 110ms tick — merged into one effect/interval 2026-08-23 after
@@ -1964,7 +1974,9 @@ export default function MapScreen({ navigation }: Props) {
   }, [emoteOverlay]);
 
   useEffect(() => {
-    if (isMoving || !cheekyFollowing || emoteOverlay) {
+    // The climb is drawn as 2D v2 art of Scally + Cheeky together; paused while Scally is the 3D v3
+    // sprite so he doesn't switch style mid-idle. Bring back once there is a 3D climb.
+    if (!SHOW_2D_SHOULDER_CLIMB || isMoving || !cheekyFollowing || emoteOverlay) {
       setShoulder(null);
       return;
     }
@@ -2001,7 +2013,8 @@ export default function MapScreen({ navigation }: Props) {
   // building shouldn't interrupt the stride to wave at it.
   useEffect(() => {
     if (nearbyBuildingPrompt && !isMoving) {
-      flashEmote(WAVE_FRAMES, WAVE_ANIMATION_MS);
+      // 3D wave for the way he's facing, played through twice (flashEmote plays once and holds the last frame)
+      flashEmote([...waveFramesFor(facingDir), ...waveFramesFor(facingDir)], WAVE_ANIMATION_MS);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once per prompt appearing, not
     // once per render while it's showing.
@@ -2376,9 +2389,10 @@ export default function MapScreen({ navigation }: Props) {
 
       const currentIsland = islandAtPoint(playerRef.current);
       const speed = currentIsland
-        ? isOnPath(playerRef.current, currentIsland)
-          ? ON_PATH_SPEED
-          : OFF_PATH_SPEED * (currentIsland.id === 'tortuga_cove' ? hazardSpeedFactor(playerRef.current) : 1)
+        ? (isRunningRef.current ? RUN_SPEED_FACTOR : 1) *
+          (isOnPath(playerRef.current, currentIsland)
+            ? ON_PATH_SPEED
+            : OFF_PATH_SPEED * (currentIsland.id === 'tortuga_cove' ? hazardSpeedFactor(playerRef.current) : 1))
         : SEA_SPEED * (isShallow(playerRef.current) ? SHALLOWS_SPEED_FACTOR : 1);
       const dt = TICK_MS / 1000;
       if (!currentIsland && blackPearlBoardedRef.current) {

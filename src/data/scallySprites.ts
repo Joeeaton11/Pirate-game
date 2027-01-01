@@ -44,13 +44,17 @@
 // 156 for the mirror write-up and item 155 for the original East fix.
 
 export type FacingDirection = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+// v3 (2027-01-01): the 3D Scally, rendered and pixelated (tools/char3d). Walk, run and idle below now use
+// these; the v2 arrays are kept for reference. Walk/run frames step by distance travelled (see MapScreen).
+import { V3_WALK, V3_RUN, V3_IDLE, V3_WAVE, V3_SIT, V3_ALL } from './scally3d.generated';
+export { V3_SIT, V3_ALL };
 
 /** Every direction now has exactly 12 real frames (see header note) — no more per-direction
  * variance, so this is both the shared upper bound for MapScreen's walk-frame counter and each
  * direction's own real length. */
-export const WALK_FRAME_COUNT = 8;
+export const WALK_FRAME_COUNT = 10;
 
-const WALK_SOURCES: Record<FacingDirection, any[]> = {
+const WALK_SOURCES_V2: Record<FacingDirection, any[]> = {
   s: [
     require('../../assets/sprites/scally/v2/px6/walk_s_0.png'),
     require('../../assets/sprites/scally/v2/px6/walk_s_1.png'),
@@ -175,7 +179,7 @@ export const IDLE_FRAME_COUNT = 8;
 // cycle. That sheet only drew breathing for the front-facing view, so e/n/w keep their original
 // 3-frame art unchanged rather than sitting at a mismatched frame count with no matching art to
 // upgrade them to.
-const IDLE_SOURCES: Record<FacingDirection, any[]> = {
+const IDLE_SOURCES_V2: Record<FacingDirection, any[]> = {
   s: [
     require('../../assets/sprites/scally/v2/px6/idle_s_0.png'),
     require('../../assets/sprites/scally/v2/px6/idle_s_1.png'),
@@ -216,11 +220,14 @@ const IDLE_SOURCES: Record<FacingDirection, any[]> = {
     require('../../assets/sprites/scally/v2/px6/idle_w_6.png'),
     require('../../assets/sprites/scally/v2/px6/idle_w_7.png'),
   ],
-  se: [WALK_SOURCES.se[0]],
-  ne: [WALK_SOURCES.ne[0]],
-  nw: [WALK_SOURCES.nw[0]],
-  sw: [WALK_SOURCES.sw[0]],
+  se: [WALK_SOURCES_V2.se[0]],
+  ne: [WALK_SOURCES_V2.ne[0]],
+  nw: [WALK_SOURCES_V2.nw[0]],
+  sw: [WALK_SOURCES_V2.sw[0]],
 };
+
+const WALK_SOURCES: Record<FacingDirection, any[]> = V3_WALK;
+const IDLE_SOURCES: Record<FacingDirection, any[]> = V3_IDLE;
 
 /** Bust portrait, cut from the same sheet — now wired into the map header (see MapScreen.tsx). */
 export const SCALLY_PORTRAIT = require('../../assets/sprites/scally/portrait.png');
@@ -477,9 +484,9 @@ export function captainPortrait(face: number, cheekyWithHim: boolean): number {
 // matching stride position instead of resetting to frame 0, and (b) dampens walkBounce's amplitude
 // specifically while running, since the run pose's own bigger stride already reads as more motion
 // without the added bounce stacking on top of it.
-export const RUN_FRAME_COUNT = 8;
+export const RUN_FRAME_COUNT = 10;
 /** 8-directional run cycle (v2, 2026-11-16). */
-export const RUN_SOURCES_BY_DIR: Record<FacingDirection, any[]> = {
+const RUN_SOURCES_BY_DIR_V2: Record<FacingDirection, any[]> = {
   s: [
     require('../../assets/sprites/scally/v2/px6/run_s_0.png'),
     require('../../assets/sprites/scally/v2/px6/run_s_1.png'),
@@ -563,7 +570,7 @@ export const RUN_SOURCES_BY_DIR: Record<FacingDirection, any[]> = {
 };
 /** Mirror of the south run — used when Scally last faced left, so running down the screen leans
  * the way he was heading instead of always towards the right. */
-export const RUN_S_MIRRORED: any[] = [
+const RUN_S_MIRRORED_V2: any[] = [
   require('../../assets/sprites/scally/v2/px6/run_sm_0.png'),
   require('../../assets/sprites/scally/v2/px6/run_sm_1.png'),
   require('../../assets/sprites/scally/v2/px6/run_sm_2.png'),
@@ -573,6 +580,9 @@ export const RUN_S_MIRRORED: any[] = [
   require('../../assets/sprites/scally/v2/px6/run_sm_6.png'),
   require('../../assets/sprites/scally/v2/px6/run_sm_7.png'),
 ];
+export const RUN_SOURCES_BY_DIR: Record<FacingDirection, any[]> = V3_RUN;
+/** The 3D run has a true south view, so the mirrored-south variant is just the south run. */
+export const RUN_S_MIRRORED: any[] = V3_RUN.s;
 /** Kept for older callers: the east run. */
 export const RUN_SOURCES = RUN_SOURCES_BY_DIR.e;
 export function runSpriteSource(frameIndex: number, direction: FacingDirection = 'e') {
@@ -592,7 +602,13 @@ export const RUN_HEAT_THRESHOLD = 0.6;
 export const POSE_ATTACK = require('../../assets/sprites/scally/attack.png');
 /** v2 one-shot animations (2026-11-16): each plays once through, ANIM_FRAME_MS per frame. */
 export const ANIM_FRAME_MS = 110;
-export const WAVE_FRAMES = [
+/** 3D wave for whichever way he is facing (loops; MapScreen holds it for WAVE_ANIMATION_MS). */
+export function waveFramesFor(dir: FacingDirection): any[] {
+  return V3_WAVE[dir];
+}
+/** Interiors still call this: the 3D front-facing wave. */
+export const WAVE_FRAMES: any[] = V3_WAVE.s;
+export const WAVE_FRAMES_V2 = [
     require('../../assets/sprites/scally/v2/px6/wave_0.png'),
     require('../../assets/sprites/scally/v2/px6/wave_1.png'),
     require('../../assets/sprites/scally/v2/px6/wave_2.png'),
@@ -670,7 +686,8 @@ export const ALL_SCALLY_MAP_FRAMES: any[] = [
   ...(Object.values(IDLE_SOURCES) as any[][]).flat(),
   ...(Object.values(RUN_SOURCES_BY_DIR) as any[][]).flat(),
   ...RUN_S_MIRRORED,
-  ...WAVE_FRAMES,
+  ...WAVE_FRAMES_V2,
+  ...V3_ALL,
   ...CELEBRATE_FRAMES,
   ...ATTACK_FRAMES,
   ...HURT_FRAMES,
