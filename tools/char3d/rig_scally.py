@@ -165,9 +165,9 @@ def pose(anim, i, n):
             if u < st:                                   # on the ground
                 w = u / st
                 xf = half * (1 - 2 * w)
-                if w < 0.15: pitch = -0.32 * (1 - sm(w / 0.15))          # heel strike, toe comes down
+                if w < 0.15: pitch = -0.2 * (1 - sm(w / 0.15))          # heel strike, toe comes down
                 elif w < 0.65: pitch = 0.0
-                else: pitch = 0.65 * sm((w - 0.65) / 0.35)                # heel lifts, rolls onto the toe
+                else: pitch = 0.45 * sm((w - 0.65) / 0.35)                # heel lifts, rolls onto the toe
                 zf = FOOTLEN * math.sin(max(0.0, pitch)) * 0.9
                 stance_side, xs, us = sg, xf, w
             else:                                        # swinging through
@@ -175,7 +175,7 @@ def pose(anim, i, n):
                 e = sm(min(1.0, v * 1.08))
                 xf = -half + 2 * half * e
                 zf = LIFT * math.sin(math.pi * min(1.0, v ** 0.85))
-                pitch = 0.65 * (1 - sm(min(1.0, v / 0.45))) - 0.32 * sm(max(0.0, (v - 0.55) / 0.45))
+                pitch = 0.45 * (1 - sm(min(1.0, v / 0.45))) - 0.2 * sm(max(0.0, (v - 0.55) / 0.45))
             TGT[s_].location = (CX + xf, sg * LEG_Y, ANKLE_Z + zf)
             P['foot.' + s_].rotation_euler = Euler((pitch, 0, 0))
             lag = 0.07
@@ -193,8 +193,8 @@ def pose(anim, i, n):
         sw = math.cos(ph)                                # +1 when his left foot is forward
         shift = (0.012 if not run else 0.006) * (stance_side or 0) * math.sin(math.pi * us)
         P['hips'].location = (0, hip_z - HIP_Z - (0.03 if run else 0.0), -shift)
-        P['hips'].rotation_euler = Euler((0.04 * (stance_side or 0) * math.sin(math.pi * us), 0.12 * sw, 0))
-        P['chest'].rotation_euler = Euler((-0.03 * (stance_side or 0) * math.sin(math.pi * us), -0.2 * sw, -(0.22 if run else 0.09)))
+        P['hips'].rotation_euler = Euler((0.03 * (stance_side or 0) * math.sin(math.pi * us), 0.07 * sw, 0))
+        P['chest'].rotation_euler = Euler((-0.03 * (stance_side or 0) * math.sin(math.pi * us), -0.1 * sw, -(0.22 if run else 0.12)))
         P['head'].rotation_euler = Euler((0, 0.08 * sw, 0.05 + (0.06 if run else 0.0)))
     elif anim == 'idle':
         b = math.sin(ph)
@@ -214,9 +214,9 @@ _pose = pose
 def pose(anim, i, n):
     if anim != 'test': return _pose(anim, i, n)
     rest(); b, r = TESTS[i]; P[b].rotation_euler = Euler(r)
-HALF_STEP = float(os.environ.get('HALF_STEP', 0.5 * 0.96 * LMAX))
+HALF_STEP = float(os.environ.get('HALF_STEP', 0.6 * 0.96 * LMAX))
 STANCE_WALK, STANCE_RUN = 0.5, 0.27
-FRAMES = dict(walk=16, run=10, idle=8, wave=8, sit=1, test=len(TESTS))
+FRAMES = dict(walk=int(os.environ.get('WALK_FRAMES', 10)), run=10, idle=8, wave=8, sit=1, test=len(TESTS))
 for anim in ANIMS:
     n = FRAMES[anim]
     for dname in DIRS:
@@ -231,4 +231,4 @@ for anim in ANIMS:
                 continue
             sc.render.filepath = os.path.join(OUT, f'{anim}_{dname}_{i}.png')
             bpy.ops.render.render(write_still=True)
-print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(2 * HALF_STEP / STANCE_WALK, 4), 'frames', 16, 'run: per cycle', round(2 * HALF_STEP * 1.35 / STANCE_RUN, 4))
+print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(2 * HALF_STEP / STANCE_WALK, 4), 'frames', FRAMES['walk'], 'run: per cycle', round(2 * HALF_STEP * 1.35 / STANCE_RUN, 4))
