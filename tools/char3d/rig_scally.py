@@ -60,6 +60,20 @@ if not os.environ.get('NO_ARM_ISLANDS'):
         _zs = z[_sel]
         if _zs.max() < SHO_Z + 0.02 and _zs.min() > HAND_Z - 0.06 and np.median(ay[_sel]) > ARM_Y - 0.01:
             arm[_sel] = np.maximum(arm[_sel], ss(SHO_Z + 0.02, SHO_Z - 0.01, z[_sel]))
+ARM2_ON = bool(os.environ.get('ARM2', '1' if not (set(ANIMS) & {'walk', 'run'}) else ''))
+if ARM2_ON:
+    # Arm tube fitted to this model: each sleeve leans out from the shoulder (|y| 0.15) to the wide cuff (0.2)
+    # and the hand. Whole tube goes to the arm so a raised arm (wave) lifts the full sleeve, not just the cuff.
+    # Kept off for the approved walk/run renders; the rest pose is identical either way.
+    _zs = [-0.34, -0.29, -0.22, -0.15, -0.08, -0.03, 0.0]
+    _yc = np.interp(z, _zs, [0.205, 0.212, 0.215, 0.2, 0.172, 0.152, 0.145])
+    _xc = CX + np.interp(z, _zs, [0.02, 0.02, 0.01, 0.005, 0.0, 0.0, 0.0])
+    _r = np.interp(z, _zs, [0.05, 0.055, 0.07, 0.06, 0.055, 0.055, 0.05])
+    _edge = np.interp(z, [-0.34, -0.22, -0.1, -0.03, 0.0], [0.19, 0.152, 0.136, 0.13, 0.13])
+    _d = np.hypot(x - _xc, ay - _yc)
+    arm2 = ss(_r + 0.012, _r - 0.004, _d) * ss(_edge - 0.004, _edge + 0.006, ay) * (1 - ss(-0.045, 0.0, z)) * (1 - ss(-0.37, -0.35, -z) * 0)
+    arm2 *= ss(-0.37, -0.35, z)
+    arm = arm2                      # the fitted tube replaces the side threshold (which caught the coat's flared hem)
 arm *= (1 - head)
 leg = (1 - ss(HIP_Z - 0.02, HIP_Z + 0.03, z))
 leg *= (1 - arm)
@@ -67,7 +81,7 @@ body = 1 - head - arm - leg
 body = np.clip(body, 0, 1)
 # split sides
 left = ss(-0.015, 0.015, y)                       # +y = his left
-lower = 1 - ss(ELB_Z - 0.03, ELB_Z + 0.03, z)      # forearm part of the arm
+lower = 1 - ss(ELB_Z - 0.03, ELB_Z + 0.03, z) if not ARM2_ON else 1 - ss(-0.175, -0.135, z)      # forearm part of the arm
 shin = 1 - ss(KNEE_Z - 0.02, KNEE_Z + 0.02, z)
 chest = ss(-0.17, -0.11, z); spine = ss(-0.27, -0.21, z) * (1 - chest)
 W['head'] = head
@@ -104,8 +118,12 @@ bone('spine', (CX, 0, -0.24), (CX, 0, -0.14), 'hips')
 bone('chest', (CX, 0, -0.14), (CX, 0, NECK_Z), 'spine')
 bone('head', (CX, 0, NECK_Z), (CX, 0, NECK_Z + 0.3), 'chest')
 for s, sg in (('L', 1), ('R', -1)):
-    bone('upperarm.' + s, (CX, sg * 0.18, SHO_Z), (CX, sg * 0.195, ELB_Z), 'chest')
-    bone('forearm.' + s, (CX, sg * 0.195, ELB_Z), (CX, sg * 0.205, HAND_Z), 'upperarm.' + s)
+    if ARM2_ON:
+        bone('upperarm.' + s, (CX, sg * 0.15, -0.045), (CX + 0.005, sg * 0.2, -0.155), 'chest')
+        bone('forearm.' + s, (CX + 0.005, sg * 0.2, -0.155), (CX + 0.02, sg * 0.212, -0.3), 'upperarm.' + s)
+    else:
+        bone('upperarm.' + s, (CX, sg * 0.18, SHO_Z), (CX, sg * 0.195, ELB_Z), 'chest')
+        bone('forearm.' + s, (CX, sg * 0.195, ELB_Z), (CX, sg * 0.205, HAND_Z), 'upperarm.' + s)
     # knee set a touch forward so the leg always bends the right way
     bone('thigh.' + s, (CX, sg * LEG_Y, HIP_Z), (CX + 0.012, sg * LEG_Y, KNEE_Z), 'hips')
     bone('shin.' + s, (CX + 0.012, sg * LEG_Y, KNEE_Z), (CX, sg * LEG_Y, ANKLE_Z), 'thigh.' + s).use_connect = True
@@ -170,6 +188,7 @@ sc.view_settings.view_transform = 'Standard'
 HEAD = dict(s=0, se=45, e=90, ne=135, n=180, nw=225, w=270, sw=315)
 
 P = rig.pose.bones
+CUR_DIR = 's'
 def rest():
     for pb in P: pb.rotation_euler = (0, 0, 0); pb.location = (0, 0, 0)
     for s_, sg in (('L', 1), ('R', -1)): TGT[s_].location = (CX, sg * LEG_Y, ANKLE_Z)
@@ -393,17 +412,51 @@ def pose(anim, i, n):
         # head: undo most of the twist and lean so he keeps looking ahead, with a small lagging nod
         P['head'].rotation_euler = Euler((0.03 * side, 0.55 * SYAW * sw * 0.6, lean * 0.55 + 0.04 * math.cos(2 * ph - 0.6)))
     elif anim == 'idle':
-        b = math.sin(ph)
-        P['hips'].location = (0, -0.004 * (1 + b), 0)
-        P['chest'].rotation_euler = Euler((0, 0.015 * b, 0))
-        limb('upperarm.L', side=0.08 + 0.02 * b); limb('upperarm.R', side=-0.08 - 0.02 * b)
+        # Breathing idle, like the game's idle_breathing loop: chest lifts and settles, shoulders rise a touch,
+        # weight drifts slowly from foot to foot, head gives a small lazy nod. Feet stay planted (IK).
+        b = math.sin(ph); b2 = math.sin(ph - 0.6)
+        P['hips'].location = (0, -0.006 * (1 - b), 0.006 * math.sin(ph / 1))
+        P['hips'].rotation_euler = Euler((0.02 * math.sin(ph), 0, 0))
+        P['spine'].rotation_euler = Euler((-0.015 * math.sin(ph), 0, -0.02 + 0.02 * b))
+        P['chest'].rotation_euler = Euler((-0.01 * math.sin(ph), 0.02 * math.sin(ph), -0.03 + 0.035 * b))
+        P['head'].rotation_euler = Euler((0.012 * math.sin(ph), -0.02 * math.sin(ph), 0.04 * b2))
+        for s_, sg in (('L', 1), ('R', -1)):
+            limb('upperarm.' + s_, fwd=0.06 + 0.03 * b2, side=sg * (0.1 + 0.03 * b))
+            limb('forearm.' + s_, fwd=0.35 + 0.05 * b2)
     elif anim == 'wave':
-        limb('upperarm.L', side=2.6, fwd=0.2)
-        limb('forearm.L', side=0.35 * math.sin(ph))
+        # Friendly wave, like the game's emote_wave: his left hand up by his head, palm out, forearm waving;
+        # he leans a little away from the waving arm and tilts his head.
+        w = math.sin(ph)
+        P['hips'].location = (0, -0.004 * (1 + math.cos(2 * ph)) , -0.01)
+        P['spine'].rotation_euler = Euler((-0.05, 0.06, -0.02))
+        P['chest'].rotation_euler = Euler((-0.06 - 0.01 * w, 0.08, -0.03))
+        P['head'].rotation_euler = Euler((0.1 + 0.02 * w, -0.1, 0.06))
+        # wave with the arm nearer the camera (his right when he faces right), the other hangs relaxed
+        wv, rs, sg = ('R', 'L', -1) if CUR_DIR in ('e', 'ne', 'se') else ('L', 'R', 1)
+        if sg < 0:
+            P['spine'].rotation_euler = Euler((0.05, -0.06, -0.02)); P['chest'].rotation_euler = Euler((0.06 + 0.01 * w, -0.08, -0.03))
+            P['head'].rotation_euler = Euler((-0.1 - 0.02 * w, 0.1, 0.06)); P['hips'].location = (0, -0.004 * (1 + math.cos(2 * ph)), 0.01)
+        # seen from the side a sideways-raised arm points at the camera and disappears: raise it more to the front there
+        kside = abs(math.sin(math.radians(HEAD[CUR_DIR])))
+        limb('upperarm.' + wv, fwd=float(os.environ.get('WAVE_UF', 0.35)) + 0.9 * kside, side=sg * (float(os.environ.get('WAVE_US', 1.9)) - 0.8 * kside))
+        limb('forearm.' + wv, fwd=float(os.environ.get('WAVE_FF', 0.0)), side=sg * (float(os.environ.get('WAVE_FS', 1.3)) + 0.38 * w))
+        limb('upperarm.' + rs, fwd=0.05, side=-sg * 0.12); limb('forearm.' + rs, fwd=0.4)
     elif anim == 'sit':
-        P['hips'].location = (0, -0.12, 0)
-        for s in ('L', 'R'):
-            limb('thigh.' + s, fwd=1.45); limb('shin.' + s, fwd=-1.45); limb('upperarm.' + s, fwd=0.5)
+        # Sitting on a bench / barrel (the seat comes from the map prop), like the game's sitting_barrel
+        # flourish: thighs level, shins hanging, boots swinging a little out of time, hands resting on the seat.
+        seat_drop = L1 * 0.98                                      # hips come down by about a thigh length
+        hip_z = HIP_Z - seat_drop
+        P['hips'].location = (-0.02, -seat_drop, 0)
+        b = math.sin(ph)
+        for s_, sg in (('L', 1), ('R', -1)):
+            swing = 0.28 * math.sin(ph + (0 if sg > 0 else 2.2))   # leg swing angle (rad), each leg its own beat
+            kx = CX + L1 * 0.97                                    # knee just in front of the seat edge
+            TGT[s_].location = (kx + L2 * math.sin(swing), sg * (LEG_Y + 0.012), hip_z - L2 * math.cos(swing))
+            limb('upperarm.' + s_, fwd=-0.25, side=sg * 0.32)
+            limb('forearm.' + s_, fwd=0.55)
+        P['spine'].rotation_euler = Euler((0, 0, 0.04 - 0.015 * b))
+        P['chest'].rotation_euler = Euler((0, 0.02 * b, 0.02 - 0.02 * b))
+        P['head'].rotation_euler = Euler((0, -0.03 * b, -0.05 + 0.03 * math.sin(ph - 0.7)))
 
 TESTS = [('foot.R', (0.5, 0, 0)), ('foot.R', (0, 0.5, 0)), ('foot.R', (0, 0, 0.5))] if not os.environ.get('ARMTEST') else [('upperarm.R', (0, 0, -1.2)), ('upperarm.R', (0, 0, 1.0)), ('forearm.R', (0, 0, -1.5))]
 _pose = pose
@@ -412,10 +465,11 @@ def pose(anim, i, n):
     rest(); b, r = TESTS[i]; P[b].rotation_euler = Euler(r)
 HALF_STEP = float(os.environ.get('HALF_STEP', 0.74 * 0.96 * LMAX))
 STANCE_WALK, STANCE_RUN = 0.5, 0.27
-FRAMES = dict(walk=int(os.environ.get('WALK_FRAMES', 10)), run=10, idle=8, wave=8, sit=1, test=len(TESTS))
+FRAMES = dict(walk=int(os.environ.get('WALK_FRAMES', 10)), run=10, idle=8, wave=8, sit=8, test=len(TESTS))
 for anim in ANIMS:
     n = FRAMES[anim]
     for dname in DIRS:
+        CUR_DIR = dname
         rig.rotation_euler = (0, 0, math.radians(HEAD[dname]))
         cheat = -float(os.environ.get('FACE_CHEAT', 0.45)) * math.sin(math.radians(HEAD[dname]))
         for i in range(n):
