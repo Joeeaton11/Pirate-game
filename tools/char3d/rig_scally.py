@@ -43,6 +43,23 @@ W = {}
 head = ss(NECK_Z - 0.025, NECK_Z + 0.025, z)
 ay = np.abs(y)
 arm = ss(ARM_Y - 0.012, ARM_Y + 0.012, ay) * ss(HAND_Z - 0.03, HAND_Z - 0.01, z) * (1 - ss(SHO_Z + 0.02, SHO_Z + 0.07, z))
+# the sleeves are separate mesh pieces whose inner faces sit inside |y| < ARM_Y: claim any piece that lies mostly
+# out at the side between shoulder and hand for the arm, so the whole sleeve swings instead of tearing off the coat
+if not os.environ.get('NO_ARM_ISLANDS'):
+    _me = mesh.data; _n = len(_me.vertices); _par = np.arange(_n)
+    _e = np.empty(len(_me.edges) * 2, dtype=np.int64); _me.edges.foreach_get('vertices', _e); _e = _e.reshape(-1, 2)
+    def _find(a):
+        while _par[a] != a: _par[a] = _par[_par[a]]; a = _par[a]
+        return a
+    for _a, _b in _e:
+        _ra, _rb = _find(_a), _find(_b)
+        if _ra != _rb: _par[_ra] = _rb
+    _root = np.array([_find(i) for i in range(_n)])
+    for _k in np.unique(_root):
+        _sel = _root == _k
+        _zs = z[_sel]
+        if _zs.max() < SHO_Z + 0.02 and _zs.min() > HAND_Z - 0.06 and np.median(ay[_sel]) > ARM_Y - 0.01:
+            arm[_sel] = np.maximum(arm[_sel], ss(SHO_Z + 0.02, SHO_Z - 0.01, z[_sel]))
 arm *= (1 - head)
 leg = (1 - ss(HIP_Z - 0.02, HIP_Z + 0.03, z))
 leg *= (1 - arm)
@@ -94,6 +111,8 @@ for s, sg in (('L', 1), ('R', -1)):
     bone('shin.' + s, (CX + 0.012, sg * LEG_Y, KNEE_Z), (CX, sg * LEG_Y, ANKLE_Z), 'thigh.' + s).use_connect = True
     fb = bone('foot.' + s, (CX, sg * LEG_Y, ANKLE_Z), (CX + 0.08, sg * LEG_Y, ANKLE_Z), 'shin.' + s)
     fb.use_inherit_rotation = False
+for _b in eb:
+    if os.environ.get('DEBUG'): print('ROLL', _b.name, round(_b.roll, 3), [round(v, 2) for v in _b.z_axis])
 bpy.ops.object.mode_set(mode='OBJECT')
 
 tot = sum(W.values()) + 1e-6
@@ -170,7 +189,98 @@ def _load_gait(name):
     G['mean'] = dict(yaw_p=mean('yaw_p'), yaw_s=mean('yaw_s'), roll_p=mean('roll_p'), lean=mean('lean'),
                      swL=mean('arms', ('L', 0)), swR=mean('arms', ('R', 0)))
     return G
-GAITS = dict(walk=_load_gait('walk_cycle.json'), run=_load_gait('run_cycle.json'))
+GAITS = dict(walk=_load_gait('walk_cycle.json'))
+RUN = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mocap', 'run_cycle.json')))['samples']
+RUN_TH = float(os.environ.get('RUN_THIGH', 1.7)); RUN_KN = float(os.environ.get('RUN_KNEE', 1.2))
+RUN_ARM = float(os.environ.get('RUN_ARM', 1.8))
+# Run = animator's key poses (contact > down > push-off > flight/peak) with the shapes and timing taken from the mocap:
+#  - each foot is on the ground for RUN_ST of the cycle and sweeps back at a constant speed (no sliding)
+#  - the hips ride the planted leg (lowest at "down", mid-stance) and arc up through the flight phase
+#  - in the air the leg follows the real runner's thigh/knee angles, exaggerated for his short legs:
+#    heel kicks up behind, knee drives forward, then the foot reaches for the next landing
+RUN_ST = float(os.environ.get('RUN_ST', 0.32))          # fraction of the cycle a foot is on the ground
+RUN_X = float(os.environ.get('RUN_X', 0.65)) * LMAX      # foot lands this far ahead of the hip (and leaves this far behind)
+RUN_R = 0.98 * LMAX; RUN_DOWN = 0.05 * LMAX; RUN_PEAK = float(os.environ.get('RUN_PEAK', 0.08)) * LMAX
+_NR = len(RUN)
+def _ank(t_, kn):
+    sh = t_ - kn
+    return L1 * math.sin(t_) + L2 * math.sin(sh), -(L1 * math.cos(t_) + L2 * math.cos(sh))
+def _contact(k):
+    fl = [x['leg' + k][3] for x in RUN]
+    c = [i_ for i_ in range(_NR) if fl[i_] and not fl[i_ - 1]][0]
+    n_on = 0
+    while fl[(c + n_on) % _NR]: n_on += 1
+    return c, n_on / _NR
+_C = {k: _contact(k) for k in 'LR'}
+def _mframe(k, u):
+    """mocap sample index (float) for leg k at its own phase u (0 = landing)."""
+    c, sm = _C[k]
+    m = u / RUN_ST * sm if u < RUN_ST else sm + (u - RUN_ST) / (1 - RUN_ST) * (1 - sm)
+    return (c + m * _NR) % _NR
+def _samp(fi, key, j=None):
+    i0 = int(fi) % _NR; i1 = (i0 + 1) % _NR; t = fi - int(fi)
+    va = RUN[i0][key] if j is None else RUN[i0][key][j]; vb = RUN[i1][key] if j is None else RUN[i1][key][j]
+    return va + (vb - va) * t
+def _hip_h(t):
+    """hip height above the ankle line at global phase t (right foot lands at 0, left at 0.5)."""
+    for k, off in (('R', 0.0), ('L', 0.5)):
+        u = (t - off) % 1.0
+        if u < RUN_ST:
+            x = RUN_X * (1 - 2 * u / RUN_ST)
+            return math.sqrt(RUN_R ** 2 - x * x) - RUN_DOWN * math.sin(math.pi * u / RUN_ST)
+    u = (t % 0.5 - RUN_ST) / (0.5 - RUN_ST)
+    return math.sqrt(RUN_R ** 2 - RUN_X ** 2) + RUN_PEAK * 4 * u * (1 - u)
+def _swing_shape(k, v):
+    fi = _mframe(k, RUN_ST + v * (1 - RUN_ST))
+    return _ank(_samp(fi, 'leg' + k, 0) * RUN_TH, _samp(fi, 'leg' + k, 1) * RUN_KN)
+def _leg(k, t):
+    off = 0.0 if k == 'R' else 0.5
+    u = (t - off) % 1.0
+    fi = _mframe(k, u); pitch = _samp(fi, 'leg' + k, 2)
+    if u < RUN_ST:
+        return RUN_X * (1 - 2 * u / RUN_ST), 0.0, pitch
+    v = (u - RUN_ST) / (1 - RUN_ST)
+    h = _hip_h(t)
+    sx, sz = _swing_shape(k, v)
+    s0x, s0z = _swing_shape(k, 0.0); s1x, s1z = _swing_shape(k, 1.0)
+    h0 = _hip_h((off + RUN_ST) % 1.0); h1 = _hip_h((off + 1.0) % 1.0)
+    e0x, e0z = -RUN_X - s0x, -h0 - s0z                    # correction so the swing starts at take-off...
+    e1x, e1z = RUN_X - s1x, -h1 - s1z                     # ...and ends exactly on the landing spot
+    w = v * v * (3 - 2 * v)
+    x = sx + e0x + (e1x - e0x) * w; z = h + sz + e0z + (e1z - e0z) * w
+    return x, max(0.0, z), pitch
+RUN_TRAVEL = 2 * RUN_X / RUN_ST
+_m0 = dict(yaw_p=sum(x['yaw_p'] for x in RUN) / _NR, yaw_s=sum(x['yaw_s'] for x in RUN) / _NR, roll_p=sum(x['roll_p'] for x in RUN) / _NR,
+           armL=sum(x['armL'][0] for x in RUN) / _NR, armR=sum(x['armR'][0] for x in RUN) / _NR,
+           pitch=sum(x['legR'][2] for x in RUN if x['legR'][3]) / max(1, sum(1 for x in RUN if x['legR'][3])))
+
+_ARMAMP = {k: max(abs(x['arm' + k][0] - _m0['arm' + k]) for x in RUN) for k in 'LR'}
+def pose_run(i, n):
+    """Run: key-pose structure with shapes and timing from motion capture (CMU 16_46), see notes above."""
+    rest()
+    t = i / n
+    hip_z = ANKLE_Z + _hip_h(t)
+    for s_, sg in (('L', 1), ('R', -1)):
+        x_, z_, pitch = _leg(s_, t)
+        TGT[s_].location = (CX + x_, sg * LEG_Y, ANKLE_Z + z_)
+        P['foot.' + s_].rotation_euler = Euler((pitch - _m0['pitch'], 0, 0))
+    P['hips'].location = (0, hip_z - HIP_Z, 0)
+    fi = _mframe('R', t % 1.0)
+    # mocap yaw is + when the LEFT side is forward; a + y turn on this rig brings the RIGHT side forward, so flip it
+    yp = -(_samp(fi, 'yaw_p') - _m0['yaw_p']); rp = _samp(fi, 'roll_p') - _m0['roll_p']; ys = -(_samp(fi, 'yaw_s') - _m0['yaw_s'])
+    lean = _samp(fi, 'lean') + float(os.environ.get('RUN_LEAN', 0.22))
+    P['hips'].rotation_euler = Euler((rp, yp * 1.3, 0))
+    twist = (ys - yp) * 1.3
+    P['spine'].rotation_euler = Euler((-rp * 0.5, twist * 0.4, -lean * 0.45))
+    P['chest'].rotation_euler = Euler((-rp * 0.4, twist * 0.6, -lean * 0.55))
+    P['head'].rotation_euler = Euler((0, -(yp * 1.3 + twist) * 0.7, lean * 0.8))
+    for s_, sg in (('L', 1), ('R', -1)):
+        # runner's arm pump: elbows bent about 90 degrees, hands swing from the hip up to chest height,
+        # timing from the mocap swing (normalised), amplitude set for a clear pump at his size
+        swn = (_samp(fi, 'arm' + s_, 0) - _m0['arm' + s_]) / _ARMAMP[s_]
+        limb('upperarm.' + s_, fwd=RUN_ARM * 0.42 * swn - 0.12, side=0.24 * sg)
+        limb('forearm.' + s_, fwd=1.5 + 0.4 * max(0.0, swn))
+
 # per move: stride stretch, arm swing boost, base forward lean, how far he travels per cycle (in leg lengths, measured
 # from the planted foot so feet stay put), lift boost for the swinging foot
 MOVE = dict(walk=dict(fs=float(os.environ.get('STRIDE_SCALE', 1.9)), arm=2.0, lean=0.12, travel=1.50, lift=1.15),
@@ -213,7 +323,8 @@ def pose_mocap(anim, i, n):
         limb('forearm.' + s_, fwd=0.35 + elb * 1.2)
 
 def pose(anim, i, n):
-    if anim in ('walk', 'run') and not os.environ.get('NO_MOCAP'): return pose_mocap(anim, i, n)
+    if anim == 'run' and not os.environ.get('NO_MOCAP'): return pose_run(i, n)
+    if anim == 'walk' and not os.environ.get('NO_MOCAP'): return pose_mocap(anim, i, n)
     rest()
     ph = 2 * math.pi * i / n
     if anim in ('walk', 'run'):
@@ -287,7 +398,7 @@ def pose(anim, i, n):
         for s in ('L', 'R'):
             limb('thigh.' + s, fwd=1.45); limb('shin.' + s, fwd=-1.45); limb('upperarm.' + s, fwd=0.5)
 
-TESTS = [('foot.R', (0.5, 0, 0)), ('foot.R', (0, 0.5, 0)), ('foot.R', (0, 0, 0.5))]
+TESTS = [('foot.R', (0.5, 0, 0)), ('foot.R', (0, 0.5, 0)), ('foot.R', (0, 0, 0.5))] if not os.environ.get('ARMTEST') else [('upperarm.R', (0, 0, -1.2)), ('upperarm.R', (0, 0, 1.0)), ('forearm.R', (0, 0, -1.5))]
 _pose = pose
 def pose(anim, i, n):
     if anim != 'test': return _pose(anim, i, n)
@@ -306,11 +417,12 @@ for anim in ANIMS:
             if os.environ.get('DEBUG'):
                 bpy.context.view_layer.update()
                 for s_ in ('L', 'R'):
+                    fa = P['forearm.' + s_]; print('ARM', i, s_, 'hand x', round(fa.tail.x - CX, 3), 'z', round(fa.tail.z, 3), 'elbow x', round(fa.head.x - CX, 3), 'rot', [round(v, 2) for v in P['upperarm.' + s_].rotation_euler])
                     h = P['thigh.' + s_].head; k = P['thigh.' + s_].tail; a = P['shin.' + s_].tail
                     # knee ahead (+) or behind (-) the hip-ankle line, in the forward (x) direction
                     tt = (k.z - h.z) / (a.z - h.z) if abs(a.z - h.z) > 1e-6 else 0
                     lx = h.x + (a.x - h.x) * tt
-                    print('DBG', i, s_, 'knee ahead by', round(k.x - lx, 4))
+                    print('DBG', i, s_, 'thigh deg', round(math.degrees(math.atan2(k.x - h.x, h.z - k.z))), 'shin deg', round(math.degrees(math.atan2(a.x - k.x, k.z - a.z))), 'ankle z', round(a.z - ANKLE_Z, 3), 'x', round(a.x - CX, 3), 'tgt', [round(v, 3) for v in TGT[s_].location])
                 continue
             sc.render.filepath = os.path.join(OUT, f'{anim}_{dname}_{i}.png')
             bpy.ops.render.render(write_still=True)
@@ -325,4 +437,4 @@ for anim in ANIMS:
                 u, v, _d = world_to_camera_view(sc, cam, w_)
                 feats[k] = [u * RES, (1 - v) * RES, float(-n_.dot(camdir))]
             json.dump(feats, open(os.path.join(OUT, f'{anim}_{dname}_{i}.json'), 'w'))
-print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(MOVE['walk']['travel'] * LMAX * MOVE['walk']['fs'], 4), 'frames', FRAMES['walk'], 'run: per cycle', round(MOVE['run']['travel'] * LMAX * MOVE['run']['fs'], 4))
+print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(MOVE['walk']['travel'] * LMAX * MOVE['walk']['fs'], 4), 'frames', FRAMES['walk'], 'run: per cycle', round(RUN_TRAVEL, 4))
