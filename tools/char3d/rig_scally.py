@@ -168,7 +168,7 @@ def pose(anim, i, n):
         run = anim == 'run'
         half = HALF_STEP * (1.35 if run else 1.0)
         st = STANCE_RUN if run else STANCE_WALK
-        LIFT = 0.1 if run else 0.06
+        LIFT = 0.12 if run else float(os.environ.get('WALK_LIFT', 0.09))
         FOOTLEN = 0.07
         sm = lambda t: t * t * (3 - 2 * t)
         stance_side, xs, us = None, 0.0, 0.0
