@@ -133,18 +133,21 @@ def pose(anim, i, n):
     rest()
     ph = 2 * math.pi * i / n
     if anim in ('walk', 'run'):
+        # modelled on the game's current 2D walk: big strides, high foot lift, fists pumping, forward lean, bounce
         run = anim == 'run'
-        amp = 0.8 if run else 0.5
         sw = math.sin(ph)
         for s, sg in (('L', 1), ('R', -1)):
             lp = ph + (0 if sg > 0 else math.pi)             # this leg's phase; sin(lp) > 0 = leg in front
-            limb('thigh.' + s, fwd=amp * math.sin(lp), side=0.03 * sg)
-            # knee bends while the leg swings through (passing), straight when it lands
-            limb('shin.' + s, fwd=-(1.1 if run else 0.8) * max(0.0, math.sin(lp + 1.1)) ** 1.5)
-            limb('upperarm.' + s, fwd=-(0.6 if run else 0.4) * math.sin(lp), side=0.1 * sg)
-            limb('forearm.' + s, fwd=0.7 if run else 0.25)
-        P['hips'].location = (0, (0.03 if run else 0.015) * (abs(math.cos(ph)) - 0.5), 0)
-        P['chest'].rotation_euler = Euler((0, 0.07 * sw, 0))            # small twist with the stride
+            limb('thigh.' + s, fwd=(1.1 if run else 0.85) * math.sin(lp), side=0.03 * sg)
+            # swinging leg lifts its foot high; the planted leg stays straight
+            limb('shin.' + s, fwd=-(1.6 if run else 1.25) * max(0.0, math.sin(lp + 1.2)) ** 1.2)
+            limb('upperarm.' + s, fwd=-(1.0 if run else 0.75) * math.sin(lp), side=0.12 * sg)
+            limb('forearm.' + s, fwd=(1.1 if run else 0.75) + 0.25 * max(0.0, -math.sin(lp)))
+        bob = (0.05 if run else 0.035) * (abs(math.cos(ph)) - 0.5)
+        P['hips'].location = (0, bob, 0)
+        P['hips'].rotation_euler = Euler((0.035 * sw, 0.06 * sw, 0))                     # hips sway and turn with the stride
+        P['chest'].rotation_euler = Euler((-0.02 * sw, 0.1 * sw, -(0.22 if run else 0.12)))   # lean forward, shoulders counter-turn
+        P['head'].rotation_euler = Euler((0, -0.05 * sw, 0.06 if not run else 0.12))          # keep the head looking ahead
     elif anim == 'idle':
         b = math.sin(ph)
         P['hips'].location = (0, -0.004 * (1 + b), 0)
@@ -158,7 +161,7 @@ def pose(anim, i, n):
         for s in ('L', 'R'):
             limb('thigh.' + s, fwd=1.45); limb('shin.' + s, fwd=-1.45); limb('upperarm.' + s, fwd=0.5)
 
-TESTS = [('thigh.L', (0.7, 0, 0)), ('thigh.L', (0, 0, 0.7)), ('upperarm.L', (0.7, 0, 0)), ('upperarm.L', (0, 0, 0.7)), ('head', (0.4, 0, 0))]
+TESTS = [('chest', (0, 0, 0.35)), ('chest', (0.35, 0, 0)), ('hips', (0, 0, 0.3)), ('hips', (0.3, 0, 0))]
 _pose = pose
 def pose(anim, i, n):
     if anim != 'test': return _pose(anim, i, n)
