@@ -147,34 +147,55 @@ def pose(anim, i, n):
     rest()
     ph = 2 * math.pi * i / n
     if anim in ('walk', 'run'):
-        # Planted feet (IK). Each foot is on the ground for STANCE of the cycle and slides back under him at a steady
-        # speed; moving the sprite forward at that same speed leaves the foot exactly where it landed. Walk: always one
-        # foot down (STANCE 0.5). Run: STANCE 0.32, so there is a moment with both feet off the ground (a real run).
+        # Planted feet (IK) plus the parts of a real walk that stop it looking robotic:
+        #  - heel strike (toe up) and toe-off (heel lifts, rolls over the toe), foot flat in between
+        #  - knee soaks up the landing then pushes off, so the body dips just after contact and rises at passing
+        #  - weight shifts over the planted foot, hips turn and tilt with the stride, shoulders counter-turn
+        #  - arms swing a beat behind the legs, forearms a beat behind the upper arms (follow-through)
+        #  - head stays steady and looks ahead
         run = anim == 'run'
         half = HALF_STEP * (1.35 if run else 1.0)
         st = STANCE_RUN if run else STANCE_WALK
-        LIFT = 0.09 if run else 0.05
-        cw = math.cos(ph)
-        xs_planted = None
+        LIFT = 0.1 if run else 0.06
+        FOOTLEN = 0.07
+        sm = lambda t: t * t * (3 - 2 * t)
+        stance_side, xs, us = None, 0.0, 0.0
         for s_, sg in (('L', 1), ('R', -1)):
-            u = ((ph + (0 if sg > 0 else math.pi)) % (2 * math.pi)) / (2 * math.pi)   # 0..1 over the cycle
-            if u < st:                                   # planted: front to back, steady
-                xf = half * (1 - 2 * u / st); zf = 0.0; xs_planted = xf
-            else:                                        # swinging forward, foot lifted
-                v = (u - st) / (1 - st); e = v * v * (3 - 2 * v)
-                xf = -half + 2 * half * e; zf = LIFT * math.sin(math.pi * v)
+            u = ((ph + (0 if sg > 0 else math.pi)) % (2 * math.pi)) / (2 * math.pi)
+            if u < st:                                   # on the ground
+                w = u / st
+                xf = half * (1 - 2 * w)
+                if w < 0.15: pitch = -0.32 * (1 - sm(w / 0.15))          # heel strike, toe comes down
+                elif w < 0.65: pitch = 0.0
+                else: pitch = 0.65 * sm((w - 0.65) / 0.35)                # heel lifts, rolls onto the toe
+                zf = FOOTLEN * math.sin(max(0.0, pitch)) * 0.9
+                stance_side, xs, us = sg, xf, w
+            else:                                        # swinging through
+                v = (u - st) / (1 - st)
+                e = sm(min(1.0, v * 1.08))
+                xf = -half + 2 * half * e
+                zf = LIFT * math.sin(math.pi * min(1.0, v ** 0.85))
+                pitch = 0.65 * (1 - sm(min(1.0, v / 0.45))) - 0.32 * sm(max(0.0, (v - 0.55) / 0.45))
             TGT[s_].location = (CX + xf, sg * LEG_Y, ANKLE_Z + zf)
-            lp = 2 * math.pi * u
-            limb('upperarm.' + s_, fwd=-(1.1 if run else 0.7) * math.cos(lp), side=0.12 * sg)
-            limb('forearm.' + s_, fwd=(1.3 if run else 0.8) + 0.25 * max(0.0, -math.cos(lp)))
-        reach = 0.96 * LMAX
-        if xs_planted is not None:
-            hip_z = ANKLE_Z + math.sqrt(max(1e-6, reach * reach - xs_planted * xs_planted))
-        else:                                            # both feet up (run): a little hop
-            hip_z = ANKLE_Z + reach + 0.02
-        P['hips'].location = (0, hip_z - HIP_Z - (0.03 if run else 0.0), 0)
-        P['chest'].rotation_euler = Euler((-0.02 * cw, 0.1 * cw, -(0.22 if run else 0.1)))
-        P['head'].rotation_euler = Euler((0, -0.05 * cw, 0.08 if run else 0.05))
+            P['foot.' + s_].rotation_euler = Euler((pitch, 0, 0))
+            lag = 0.07
+            la = 2 * math.pi * (u - lag)
+            limb('upperarm.' + s_, fwd=-(1.1 if run else 0.62) * math.cos(la), side=0.13 * sg)
+            lf = 2 * math.pi * (u - lag - 0.06)
+            limb('forearm.' + s_, fwd=(1.25 if run else 0.55) + (0.35 if run else 0.3) * max(0.0, -math.cos(lf)))
+        # knee flex through the stance: soak up the landing, straighten at passing, push off at the end
+        if stance_side is not None:
+            flex = 0.93 - 0.05 * math.sin(math.pi * min(1.0, us / 0.35)) + 0.04 * math.sin(math.pi * us)
+            reach = flex * LMAX
+            hip_z = ANKLE_Z + math.sqrt(max(1e-6, reach * reach - xs * xs))
+        else:
+            hip_z = ANKLE_Z + 0.95 * LMAX + 0.025
+        sw = math.cos(ph)                                # +1 when his left foot is forward
+        shift = (0.012 if not run else 0.006) * (stance_side or 0) * math.sin(math.pi * us)
+        P['hips'].location = (0, hip_z - HIP_Z - (0.03 if run else 0.0), -shift)
+        P['hips'].rotation_euler = Euler((0.04 * (stance_side or 0) * math.sin(math.pi * us), 0.12 * sw, 0))
+        P['chest'].rotation_euler = Euler((-0.03 * (stance_side or 0) * math.sin(math.pi * us), -0.2 * sw, -(0.22 if run else 0.09)))
+        P['head'].rotation_euler = Euler((0, 0.08 * sw, 0.05 + (0.06 if run else 0.0)))
     elif anim == 'idle':
         b = math.sin(ph)
         P['hips'].location = (0, -0.004 * (1 + b), 0)
@@ -188,14 +209,14 @@ def pose(anim, i, n):
         for s in ('L', 'R'):
             limb('thigh.' + s, fwd=1.45); limb('shin.' + s, fwd=-1.45); limb('upperarm.' + s, fwd=0.5)
 
-TESTS = [('chest', (0, 0, 0.35)), ('chest', (0.35, 0, 0)), ('hips', (0, 0, 0.3)), ('hips', (0.3, 0, 0))]
+TESTS = [('foot.R', (0.5, 0, 0)), ('foot.R', (0, 0.5, 0)), ('foot.R', (0, 0, 0.5))]
 _pose = pose
 def pose(anim, i, n):
     if anim != 'test': return _pose(anim, i, n)
     rest(); b, r = TESTS[i]; P[b].rotation_euler = Euler(r)
 HALF_STEP = float(os.environ.get('HALF_STEP', 0.5 * 0.96 * LMAX))
 STANCE_WALK, STANCE_RUN = 0.5, 0.27
-FRAMES = dict(walk=12, run=10, idle=8, wave=8, sit=1, test=len(TESTS))
+FRAMES = dict(walk=16, run=10, idle=8, wave=8, sit=1, test=len(TESTS))
 for anim in ANIMS:
     n = FRAMES[anim]
     for dname in DIRS:
@@ -210,4 +231,4 @@ for anim in ANIMS:
                 continue
             sc.render.filepath = os.path.join(OUT, f'{anim}_{dname}_{i}.png')
             bpy.ops.render.render(write_still=True)
-print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(2 * HALF_STEP / STANCE_WALK, 4), 'run: per cycle', round(2 * HALF_STEP * 1.35 / STANCE_RUN, 4))
+print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(2 * HALF_STEP / STANCE_WALK, 4), 'frames', 16, 'run: per cycle', round(2 * HALF_STEP * 1.35 / STANCE_RUN, 4))
