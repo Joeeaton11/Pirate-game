@@ -74,7 +74,7 @@ W['head'] = head
 W['chest'] = body * chest; W['spine'] = body * spine; W['hips'] = body * (1 - chest - spine)
 # coat skirt: the part of the coat below the belt swings with the leg on its side
 skirt = (1 - ss(-0.27, -0.2, z)) * body
-COAT_FOLLOW = float(os.environ.get('COAT_FOLLOW', 0.4))
+COAT_FOLLOW = float(os.environ.get('COAT_FOLLOW', 0.85 if ANIMS == ['run'] else 0.4))   # run: coat swings more with the legs (render the run on its own)
 footp = np.zeros_like(z) if not os.environ.get('FOOT_BONE') else 1 - ss(ANKLE_Z - 0.008, ANKLE_Z + 0.012, z)   # boots move as one piece with the shin (a separate foot sheared the boot)
 for s, f in (('L', left), ('R', 1 - left)):
     W['upperarm.' + s] = arm * f * (1 - lower); W['forearm.' + s] = arm * f * lower
