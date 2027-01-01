@@ -430,8 +430,9 @@ const WALK_UNITS_PER_FRAME = 0.71;
 const RUN_UNITS_PER_FRAME = 1.01;
 /** Never step faster than this (ms per frame), so a fast drag can't blur his legs. */
 const MIN_STRIDE_FRAME_MS = 33;
-/** Drag past this fraction of the joystick and Scally runs instead of walks. */
-const RUN_DRAG_THRESHOLD = 0.62;
+/** Drag this far, as a multiple of MAX_DRAG (full walking speed), and Scally runs instead of walks.
+ *  1.6 = about 112px: a normal drag walks, a deliberate long push runs (user: "he seems to run a lot"). */
+const RUN_DRAG_THRESHOLD = 1.6;
 // Slower walk + a run (user's choice for the 3D Scally): a walk fast enough to keep the planted foot still
 // at ~25 frames a second, and a run for big joystick drags (RUN_SPEED_FACTOR) or when heat is high.
 const ON_PATH_SPEED = 18; // world units per second — walking an actual street/path
@@ -1549,7 +1550,8 @@ export default function MapScreen({ navigation }: Props) {
         const dir = headingFromVector(e.translationX, e.translationY);
         setFacingDir(dir);
         if (!blackPearlBoardedRef.current) setShipHeading(dir); // aboard, her heading follows her bow (movement tick)
-        setDragIntensity(clampedDist / MAX_DRAG);
+        // Past MAX_DRAG the walk is at full speed; dragging well beyond it (RUN_DRAG_THRESHOLD) is the run.
+        setDragIntensity(Math.min(dist, MAX_DRAG * 3) / MAX_DRAG);
       } else {
         // Real movement stops here exactly as before, at DEADZONE — no gameplay change. Only the
         // animation-facing isMoving flag gets the lower STOP_DEADZONE threshold (see its const doc
