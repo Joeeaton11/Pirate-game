@@ -224,8 +224,10 @@ for anim in ANIMS:
     n = FRAMES[anim]
     for dname in DIRS:
         rig.rotation_euler = (0, 0, math.radians(HEAD[dname]))
+        cheat = -float(os.environ.get('FACE_CHEAT', 0.45)) * math.sin(math.radians(HEAD[dname]))
         for i in range(n):
             pose(anim, i, n)
+            hr = P['head'].rotation_euler; P['head'].rotation_euler = Euler((hr.x, hr.y + cheat, hr.z))
             if os.environ.get('DEBUG'):
                 bpy.context.view_layer.update()
                 for s_ in ('L', 'R'):
