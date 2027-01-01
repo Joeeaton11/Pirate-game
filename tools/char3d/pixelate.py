@@ -4,7 +4,7 @@ Every frame uses the same scale and the same anchor (feet at the bottom centre o
 never change size. Adds a 1 px dark outline like the painted sprites."""
 import glob, os, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageEnhance
 from scipy.ndimage import binary_dilation
 
 ind, outd, hp = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -19,10 +19,12 @@ S = max(8, int(round(W0 * k)))
 OUTLINE = np.array([34, 20, 24])
 for f in files:
     im = Image.open(f).convert('RGBA')
-    sm = im.resize((S, S), Image.LANCZOS)
+    rgb0 = ImageEnhance.Contrast(ImageEnhance.Color(im.convert('RGB')).enhance(1.2)).enhance(1.12)
+    im = Image.merge('RGBA', (*rgb0.split(), im.split()[3]))
+    sm = im.resize((S, S), Image.BOX)
     arr = np.asarray(sm).astype(np.float32)
-    al = arr[..., 3] > 100
-    rgb = Image.fromarray(arr[..., :3].astype(np.uint8)).quantize(48, method=Image.Quantize.MEDIANCUT).convert('RGB')
+    al = arr[..., 3] > 110
+    rgb = Image.fromarray(arr[..., :3].astype(np.uint8)).quantize(32, method=Image.Quantize.MEDIANCUT).convert('RGB')
     rgb = np.asarray(rgb).copy()
     ol = binary_dilation(al, structure=np.ones((3, 3))) & ~al
     out = np.zeros((S, S, 4), np.uint8)
