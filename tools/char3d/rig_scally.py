@@ -161,7 +161,52 @@ def limb(name, fwd=0.0, side=0.0, twist=0.0):
     local +x swings it out to his left, local y twists it."""
     P[name].rotation_euler = Euler((side, twist, -fwd))
 
+import json as _json
+GAIT = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mocap', 'walk_cycle.json')))
+_GS = GAIT['samples']
+def _mean(key, sub=None):
+    vals = [(g[key] if sub is None else g[key][sub[0]][sub[1]]) for g in _GS]; return sum(vals) / len(vals)
+_YP0, _YS0, _RP0, _RS0, _LEAN0 = _mean('yaw_p'), _mean('yaw_s'), _mean('roll_p'), _mean('roll_s'), _mean('lean')
+_SW0 = {s_: _mean('arms', (s_, 0)) for s_ in 'LR'}
+def gait_at(u):
+    """Motion-capture gait sample at cycle position u (0..1), linearly blended between captured frames."""
+    x = (u % 1.0) * len(_GS); i0 = int(x) % len(_GS); i1 = (i0 + 1) % len(_GS); t = x - int(x)
+    a, b = _GS[i0], _GS[i1]
+    def mix(va, vb): return [p_ + (q_ - p_) * t for p_, q_ in zip(va, vb)] if isinstance(va, list) else va + (vb - va) * t
+    return {k: (mix(a[k], b[k]) if k != 'arms' else {s_: mix(a['arms'][s_], b['arms'][s_]) for s_ in 'LR'}) for k in a}
+
+def pose_mocap(i, n):
+    """Walk taken from real motion capture (CMU), scaled to Scally: stride stretched for his quicker chibi walk,
+    arms and body motion kept, hips lowered where needed so the planted leg always reaches the ground."""
+    rest()
+    g = gait_at(i / n)
+    k = LMAX                                   # mocap lengths are in leg lengths
+    FS = float(os.environ.get('STRIDE_SCALE', 1.6))
+    planted_x = []
+    for s_, sg, key in (('L', 1, 'ankL'), ('R', -1, 'ankR')):
+        fx, fy, fz = g[key]
+        TGT[s_].location = (CX + fx * k * FS, sg * LEG_Y, ANKLE_Z + max(0.0, fz - 0.0) * k * 1.15)
+        if fz < 0.05: planted_x.append(fx * k * FS)
+    hx, hy, hz = g['hip']
+    hip_z = ANKLE_Z + hz * k
+    reach = 0.97 * LMAX
+    for xf in planted_x:                       # never ask the planted leg to stretch beyond its length
+        hip_z = min(hip_z, ANKLE_Z + math.sqrt(max(1e-6, reach * reach - xf * xf)))
+    P['hips'].location = (hx * k * FS * 0.5, hip_z - HIP_Z, -hy * k)
+    yp = g['yaw_p'] - _YP0; rp = g['roll_p'] - _RP0; ys = g['yaw_s'] - _YS0
+    P['hips'].rotation_euler = Euler((rp * 1.3, yp * 1.3, 0))
+    twist = (ys - yp) * 1.4
+    lean = 0.12 + (g['lean'] - _LEAN0)
+    P['spine'].rotation_euler = Euler((-rp * 0.5, twist * 0.4, -lean * 0.45))
+    P['chest'].rotation_euler = Euler((-rp * 0.4, twist * 0.6, -lean * 0.55))
+    P['head'].rotation_euler = Euler((-rp * 0.3, -(yp * 1.3 + twist) * 0.7, lean * 0.6))
+    for s_, sg in (('L', 1), ('R', -1)):
+        sw_, out_, elb = g['arms'][s_]
+        limb('upperarm.' + s_, fwd=(sw_ - _SW0[s_]) * 2.0, side=0.13 * sg)
+        limb('forearm.' + s_, fwd=0.35 + elb * 1.2)
+
 def pose(anim, i, n):
+    if anim == 'walk' and not os.environ.get('NO_MOCAP'): return pose_mocap(i, n)
     rest()
     ph = 2 * math.pi * i / n
     if anim in ('walk', 'run'):
@@ -273,4 +318,4 @@ for anim in ANIMS:
                 u, v, _d = world_to_camera_view(sc, cam, w_)
                 feats[k] = [u * RES, (1 - v) * RES, float(-n_.dot(camdir))]
             json.dump(feats, open(os.path.join(OUT, f'{anim}_{dname}_{i}.json'), 'w'))
-print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(2 * HALF_STEP / STANCE_WALK, 4), 'frames', FRAMES['walk'], 'run: per cycle', round(2 * HALF_STEP * 1.35 / STANCE_RUN, 4))
+print('done; model height', round(z.max() - GROUND, 4), 'walk: distance per cycle', round(1.50 * LMAX * float(os.environ.get('STRIDE_SCALE', 1.6)), 4), 'frames', FRAMES['walk'], 'run: per cycle', round(2 * HALF_STEP * 1.35 / STANCE_RUN, 4))
