@@ -274,7 +274,7 @@ const SHOULDER_CLIMB_DELAY_MS = 6000;
 const CHEEKY_SIZE = 9.5; // world units (Scally is ~12 tall in his v2 frames)
 const CHEEKY_TRAIL = 8;
 /** One frame of Cheeky's 8-frame gallop per this many world units he travels (one bound ≈ 10 units). */
-const CHEEKY_GALLOP_UNITS_PER_FRAME = 1.3; // world units of path Cheeky stays behind Scally
+const CHEEKY_GALLOP_UNITS_PER_FRAME = 1.0; // world units travelled per gallop frame (lower = faster legs, less glide)
 const CHEEKY_MAX_CRUMBS = 120;
 // The Black Pearl under sail reads as a ship, not a person, so she gets a footprint closer to the
 // docked marker's (BUILDING_SIZE * 1.8) than to Captain Scally's own on-foot sprite.

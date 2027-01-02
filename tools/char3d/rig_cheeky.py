@@ -285,14 +285,15 @@ def pose(anim, i, n):
         PITCH = float(os.environ.get('RUN_PITCH', 1.2))
         k = i % 8
         #      hands x, hands up, feet x, feet up, body up, extra pitch
-        KEY = [(0.32, 0.0, -0.14, 0.04, 0.00, 0.00),
-               (0.20, 0.0, -0.06, 0.05, -0.02, 0.05),
-               (0.11, 0.015, 0.01, 0.0, -0.035, 0.08),
-               (0.13, 0.08, -0.05, 0.0, -0.015, 0.03),
-               (0.25, 0.09, -0.12, 0.04, 0.035, -0.04),
-               (0.33, 0.07, -0.16, 0.05, 0.05, -0.07),
-               (0.35, 0.04, -0.16, 0.05, 0.045, -0.06),
-               (0.35, 0.015, -0.15, 0.045, 0.02, -0.03)]
+        # bouncier: the body dips and tips nose-down as he gathers, then arcs high and nose-up through the flight
+        KEY = [(0.32, 0.0, -0.14, 0.04, 0.00, 0.06),
+               (0.20, 0.0, -0.06, 0.05, -0.04, 0.14),
+               (0.11, 0.015, 0.01, 0.0, -0.065, 0.20),
+               (0.13, 0.10, -0.05, 0.0, -0.02, 0.06),
+               (0.25, 0.13, -0.12, 0.09, 0.07, -0.14),
+               (0.33, 0.14, -0.16, 0.12, 0.12, -0.20),
+               (0.35, 0.09, -0.16, 0.10, 0.095, -0.12),
+               (0.35, 0.03, -0.15, 0.07, 0.035, -0.02)]
         hx, hu, fx, fu, dz, dp = KEY[k]
         # a monkey runs on long arms: stretch his arms (and a little his legs) while galloping, so the hands reach
         # out ahead of his big head and the legs extend behind
