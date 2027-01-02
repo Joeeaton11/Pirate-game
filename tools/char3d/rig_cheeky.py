@@ -167,7 +167,7 @@ rig.location = (0, 0, 0)
 
 # ---------- posing helpers ----------
 def rest():
-    for pb in P: pb.rotation_euler = (0, 0, 0); pb.location = (0, 0, 0)
+    for pb in P: pb.rotation_euler = (0, 0, 0); pb.location = (0, 0, 0); pb.scale = (1, 1, 1)
     for k, v in HOME.items(): TGT[k].location = v.copy()
 def up_bone(name, lean=0.0, side=0.0, yaw=0.0):
     """Upright bones (hips/spine/chest/head): lean + = forward, side + = tilt to his left, yaw + = turn left."""
@@ -216,25 +216,40 @@ def pose(anim, i, n):
             TGT['hand' + s_].location = back.lerp(fwd, u)
         tail(t=t, wave=0.1, lift=0.05 * air)
     elif anim == 'run':
-        # On all fours (when Scally runs), like the current game: a bounding gallop. Hands land together, hind feet
-        # swing in under the belly and push off, a short flight. The forward pitch is undone in three small bends
-        # (spine, chest, head) so the face looks ahead without stretching the neck or chin.
+        # On all fours (when Scally runs), like the current game: a long bounding gallop. Hands land far out in front,
+        # hind feet swing up under the belly and push, then a long flight fully stretched out (arms reaching ahead
+        # of his face, legs out behind) so each bound covers a lot of ground. The forward pitch is undone in three
+        # small bends (spine, chest, head) so the face looks ahead without stretching the neck or chin.
         PITCH = float(os.environ.get('RUN_PITCH', 1.2))
-        k = i % 8; a = 2 * math.pi * k / 8
-        bob = 0.03 * max(0.0, math.sin(a))                              # flight in the first half
-        hip_at(dx=-0.03 + 0.015 * math.sin(a), dz=float(os.environ.get('RUN_DZ', -0.085)) + bob)
-        up_bone('hips', lean=PITCH + 0.08 * math.sin(a + 0.5))
-        up_bone('spine', lean=-0.22 - 0.06 * math.sin(a))
-        up_bone('chest', lean=-0.32 + 0.04 * math.sin(a))
-        up_bone('head', lean=-0.42 + 0.05 * math.sin(a + 1.0))
+        k = i % 8
+        #      hands x, hands up, feet x, feet up, body up, extra pitch
+        KEY = [(0.32, 0.0, -0.17, 0.045, 0.00, 0.00),
+               (0.20, 0.0, -0.06, 0.06, -0.03, 0.08),
+               (0.09, 0.015, 0.05, 0.0, -0.05, 0.14),
+               (0.12, 0.08, -0.04, 0.0, -0.02, 0.05),
+               (0.25, 0.09, -0.15, 0.05, 0.04, -0.06),
+               (0.33, 0.07, -0.21, 0.07, 0.06, -0.1),
+               (0.35, 0.04, -0.21, 0.06, 0.05, -0.08),
+               (0.35, 0.015, -0.19, 0.05, 0.02, -0.04)]
+        hx, hu, fx, fu, dz, dp = KEY[k]
+        # a monkey runs on long arms: stretch his arms (and a little his legs) while galloping, so the hands reach
+        # out ahead of his big head and the legs extend behind
+        AS = float(os.environ.get('RUN_ARMS', 1.4)); LS = float(os.environ.get('RUN_LEGS', 1.2))
+        for s_ in 'LR':
+            P['upperarm.' + s_].scale = (1, AS, 1); P['thigh.' + s_].scale = (1, LS, 1)
+        hx *= AS ** 0.6; fx *= LS ** 0.8
+        hip_at(dx=-0.03, dz=float(os.environ.get('RUN_DZ', -0.085)) + dz)
+        up_bone('hips', lean=PITCH + dp)
+        SP, CH, HD = (float(v) for v in os.environ.get('RUN_BENDS', '-0.22,-0.32,-0.42').split(','))
+        up_bone('spine', lean=SP - 0.5 * dp)
+        up_bone('chest', lean=CH - 0.3 * dp)
+        up_bone('head', lean=HD)
         bpy.context.view_layer.update()
-        R = float(os.environ.get('RUN_REACH', 0.07))
         for s_, sg in (('L', 1), ('R', -1)):
-            b_ = a + (0.0 if sg > 0 else 0.3)
-            TGT['hand' + s_].location = (CX + 0.2 + R * math.cos(b_), CY + sg * 0.1,
-                                         GROUND + 0.02 + 0.045 * max(0.0, math.sin(b_ - 0.3)))
-            TGT['foot' + s_].location = (CX - 0.02 - R * math.cos(b_ + 0.7), CY + sg * 0.085,
-                                         ANKLE_Z + 0.005 + 0.045 * max(0.0, math.sin(b_ + math.pi - 0.3)))
+            o = 0.0 if sg > 0 else 0.02                                  # a touch of offset between the two sides
+            HX = float(os.environ.get('RUN_HX', 0.0))
+            TGT['hand' + s_].location = (CX + hx + HX - o, CY + sg * 0.1, GROUND + 0.02 + hu)
+            TGT['foot' + s_].location = (CX + fx - o, CY + sg * 0.085, ANKLE_Z + 0.005 + fu)
         tail(t=t, wave=0.12, lift=float(os.environ.get('RUN_TAIL', 0.6)))
     elif anim in ('idle', 'perch', 'celebrate'):
         # Sitting: bottom on the ground (or Scally's shoulder), knees up, feet flat in front, hands on the ground

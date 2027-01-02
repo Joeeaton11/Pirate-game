@@ -272,7 +272,9 @@ const CHEEKY_ALWAYS_FOLLOW = true;
 /** How long Scally stands still before Cheeky climbs onto his shoulder. */
 const SHOULDER_CLIMB_DELAY_MS = 6000;
 const CHEEKY_SIZE = 9.5; // world units (Scally is ~12 tall in his v2 frames)
-const CHEEKY_TRAIL = 8; // world units of path Cheeky stays behind Scally
+const CHEEKY_TRAIL = 8;
+/** One frame of Cheeky's 8-frame gallop per this many world units he travels (one bound ≈ 10 units). */
+const CHEEKY_GALLOP_UNITS_PER_FRAME = 1.3; // world units of path Cheeky stays behind Scally
 const CHEEKY_MAX_CRUMBS = 120;
 // The Black Pearl under sail reads as a ship, not a person, so she gets a footprint closer to the
 // docked marker's (BUILDING_SIZE * 1.8) than to Captain Scally's own on-foot sprite.
@@ -1222,6 +1224,9 @@ export default function MapScreen({ navigation }: Props) {
   const cheekyCrumbsRef = useRef<{ x: number; y: number }[]>([]);
   const cheekyPrevRef = useRef<{ x: number; y: number } | null>(null);
   const cheekyDirRef = useRef<FacingDirection>('e');
+  // How far Cheeky has travelled (world units): his gallop frames step by his own distance, so his bounds
+  // cover the ground he actually moves over (no gliding).
+  const cheekyDistRef = useRef(0);
   // Cheeky's own slow clock for his sitting idle loop.
   const [cheekyTick, setCheekyTick] = useState(0);
   useEffect(() => {
@@ -1260,6 +1265,7 @@ export default function MapScreen({ navigation }: Props) {
       pos = b;
     }
     const prev = cheekyPrevRef.current;
+    if (prev) cheekyDistRef.current += Math.hypot(pos.x - prev.x, pos.y - prev.y);
     const facingLeft = prev && Math.abs(pos.x - prev.x) > 0.05 ? pos.x < prev.x : player.x < pos.x;
     if (prev) {
       const dx = pos.x - prev.x;
@@ -4058,7 +4064,9 @@ export default function MapScreen({ navigation }: Props) {
                   const idx = celebrating
                     ? Math.min(Math.round((emoteFrame * C3_CELEBRATE.length) / CELEBRATE_FRAMES.length), C3_CELEBRATE.length - 1)
                     : isMoving
-                    ? walkSpriteFrame % active.length
+                    ? isRunning
+                      ? Math.floor(cheekyDistRef.current / CHEEKY_GALLOP_UNITS_PER_FRAME) % active.length
+                      : walkSpriteFrame % active.length
                     : cheekyTick % active.length;
                   return active.map((src: any, i: number) => (
                     <RNImage
