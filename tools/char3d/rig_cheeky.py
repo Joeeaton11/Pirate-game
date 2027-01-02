@@ -79,7 +79,7 @@ def only(cond, allowed):
 def never(cond, banned):
     for i, n in enumerate(names):
         if any(n.startswith(b) for b in banned): allow[cond, i] = False
-head = z > NECK_Z + 0.015
+head = (z > NECK_Z + 0.015) | ((z > 0.112) & (x > CX + 0.085))     # the chin juts forward below the neck line
 only(head, ['head'])
 never(~head, ['head'])
 never(z < HIP_Z - 0.03, ['spine', 'chest', 'upperarm', 'forearm', 'tail'])          # feet/legs: legs only
@@ -194,28 +194,27 @@ def pose(anim, i, n):
     if anim == 'rest':
         return
     if anim == 'hop':
-        # On all fours, a bounding hop like the game's: hind feet push, body stretches and lifts, hands reach and
-        # land, hind feet swing in under him. Body pitched forward, head up to look ahead, tail up and bouncing.
-        PITCH = float(os.environ.get('HOP_PITCH', 1.35))
-        lift = float(os.environ.get('HOP_LIFT', 0.05)) * max(0.0, math.sin(ph))     # airborne in the first half
-        stretch = math.sin(ph)                                      # + = stretched, - = bunched
-        hip_at(dx=-0.03 + 0.02 * stretch, dz=float(os.environ.get('HOP_DZ', -0.04)) + lift)
-        up_bone('hips', lean=PITCH + 0.1 * math.sin(ph + 0.6))
-        up_bone('spine', lean=0.1 * stretch); up_bone('chest', lean=-0.06 * stretch)
-        up_bone('head', lean=-PITCH * float(os.environ.get('HOP_HEAD', 0.85)) + 0.08 * math.sin(ph + 1.2))
+        # Upright two-footed hop (like the game's front-view hop): crouch, spring, tuck in the air, land.
+        # Small angles only, so the chibi mesh stays clean (no stretched chin / crumpled body).
+        k = i % 8
+        hz = [-0.045, -0.02, 0.03, 0.065, 0.075, 0.06, 0.02, -0.03][k]       # body height
+        air = [0, 0, 0.6, 1, 1, 1, 0.5, 0][k]                               # 1 = feet tucked up
+        swing = [-0.8, -0.5, 0.6, 1.0, 0.8, 0.4, 0.0, -0.5][k]              # arms: - back, + forward/up
+        lean = 0.22 + 0.06 * air
+        hip_at(dx=0.0, dz=hz)
+        up_bone('hips', lean=lean * 0.6); up_bone('spine', lean=lean * 0.25); up_bone('chest', lean=lean * 0.15)
+        up_bone('head', lean=-lean * 0.55 + 0.04 * swing)
         bpy.context.view_layer.update()
-        R = float(os.environ.get('HOP_REACH', 0.1))
         for s_, sg in (('L', 1), ('R', -1)):
-            a = ph + (0.0 if sg > 0 else 0.25)                      # slight gallop offset between left and right
-            # hands (front feet): reach forward while stretched, land, sweep back under the chest
-            hx = CX + 0.16 + R * math.cos(a)
-            hz = GROUND + 0.02 + 0.05 * max(0.0, math.sin(a - 0.2))
-            TGT['hand' + s_].location = (hx, CY + sg * 0.1, hz)
-            # feet (hind): push out behind while stretched, come forward under the belly when bunched
-            fx = CX - 0.02 - R * math.cos(a + 0.6)
-            fz = GROUND + 0.045 + 0.05 * max(0.0, math.sin(a + math.pi - 0.2))
-            TGT['foot' + s_].location = (fx, CY + sg * 0.085, fz)
-        tail(curl=0.1 * math.sin(ph), lift=0.15, t=t, wave=0.1)
+            home = HOME['foot' + s_]
+            ground = Vector((home.x + 0.01, home.y, ANKLE_Z))
+            tucked = body_point((CX + 0.03, CY + sg * LEG_Y, ANKLE_Z + 0.06))
+            TGT['foot' + s_].location = ground.lerp(tucked, air) if hz > 0 else ground
+            back = body_point((CX - 0.03, CY + sg * HAND_Y, HAND_Z + 0.01))
+            fwd = body_point((CX + 0.08, CY + sg * (HAND_Y - 0.01), HAND_Z + 0.07))
+            u = (swing + 1) / 2
+            TGT['hand' + s_].location = back.lerp(fwd, u)
+        tail(t=t, wave=0.1, lift=0.05 * air)
     elif anim in ('idle', 'perch', 'celebrate'):
         # Sitting: bottom on the ground (or Scally's shoulder), knees up, feet flat in front, hands on the ground
         # between the feet like the game's idle, tail curled round to one side.
