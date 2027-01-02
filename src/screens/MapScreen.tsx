@@ -61,7 +61,7 @@ import { atCliff, districtAt, isShallow, PLAN_DOORS, PLAN_SOLIDS, surfaceAt } fr
 import { ArtSprites, treeTrunks, fenceRects } from '../blueprint/ArtSprites';
 import { ArtLife, SkyBirds } from '../blueprint/ArtLife';
 import { ArtInspector } from '../blueprint/ArtInspector';
-import { C3_HOP, C3_IDLE, C3_CELEBRATE, C3_PERCH, C3_ALL, C3_CANVAS, C3_FEET } from '../data/cheeky3d.generated';
+import { C3_HOP, C3_RUN, C3_IDLE, C3_CELEBRATE, C3_PERCH, C3_ALL, C3_CANVAS, C3_FEET } from '../data/cheeky3d.generated';
 import { footingAt, FullMap, NameBoards, SquareLife, Interact, lockedShortcutRects, nearestInteract, benchSeat, ShortcutSprites, Townsfolk, WeatherMood, rainAmount } from '../blueprint/ArtWorld';
 import { WORLD_SHORTCUTS } from '../blueprint/artWorld.generated';
 import { LIFE_SHORE } from '../blueprint/artLife.generated';
@@ -4053,7 +4053,8 @@ export default function MapScreen({ navigation }: Props) {
                     player sprite): every frame stays mounted and decoded, only one is visible. */}
                 {(() => {
                   const celebrating = emoteOverlay?.frames === CELEBRATE_FRAMES;
-                  const active = celebrating ? C3_CELEBRATE : isMoving ? C3_HOP[cheeky.dir] : C3_IDLE[cheeky.dir];
+                  // hops beside Scally when he walks, drops onto all fours when he runs
+                  const active = celebrating ? C3_CELEBRATE : isMoving ? (isRunning ? C3_RUN[cheeky.dir] : C3_HOP[cheeky.dir]) : C3_IDLE[cheeky.dir];
                   const idx = celebrating
                     ? Math.min(Math.round((emoteFrame * C3_CELEBRATE.length) / CELEBRATE_FRAMES.length), C3_CELEBRATE.length - 1)
                     : isMoving

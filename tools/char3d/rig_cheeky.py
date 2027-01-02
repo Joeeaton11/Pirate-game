@@ -215,6 +215,27 @@ def pose(anim, i, n):
             u = (swing + 1) / 2
             TGT['hand' + s_].location = back.lerp(fwd, u)
         tail(t=t, wave=0.1, lift=0.05 * air)
+    elif anim == 'run':
+        # On all fours (when Scally runs), like the current game: a bounding gallop. Hands land together, hind feet
+        # swing in under the belly and push off, a short flight. The forward pitch is undone in three small bends
+        # (spine, chest, head) so the face looks ahead without stretching the neck or chin.
+        PITCH = float(os.environ.get('RUN_PITCH', 1.2))
+        k = i % 8; a = 2 * math.pi * k / 8
+        bob = 0.03 * max(0.0, math.sin(a))                              # flight in the first half
+        hip_at(dx=-0.03 + 0.015 * math.sin(a), dz=float(os.environ.get('RUN_DZ', -0.085)) + bob)
+        up_bone('hips', lean=PITCH + 0.08 * math.sin(a + 0.5))
+        up_bone('spine', lean=-0.22 - 0.06 * math.sin(a))
+        up_bone('chest', lean=-0.32 + 0.04 * math.sin(a))
+        up_bone('head', lean=-0.42 + 0.05 * math.sin(a + 1.0))
+        bpy.context.view_layer.update()
+        R = float(os.environ.get('RUN_REACH', 0.07))
+        for s_, sg in (('L', 1), ('R', -1)):
+            b_ = a + (0.0 if sg > 0 else 0.3)
+            TGT['hand' + s_].location = (CX + 0.2 + R * math.cos(b_), CY + sg * 0.1,
+                                         GROUND + 0.02 + 0.045 * max(0.0, math.sin(b_ - 0.3)))
+            TGT['foot' + s_].location = (CX - 0.02 - R * math.cos(b_ + 0.7), CY + sg * 0.085,
+                                         ANKLE_Z + 0.005 + 0.045 * max(0.0, math.sin(b_ + math.pi - 0.3)))
+        tail(t=t, wave=0.12, lift=float(os.environ.get('RUN_TAIL', 0.6)))
     elif anim in ('idle', 'perch', 'celebrate'):
         # Sitting: bottom on the ground (or Scally's shoulder), knees up, feet flat in front, hands on the ground
         # between the feet like the game's idle, tail curled round to one side.
@@ -265,7 +286,7 @@ def pose(anim, i, n):
                 TGT['hand' + s_].location = down.lerp(up, arms)
             tail(t=t, wave=0.12)
 
-FRAMES = dict(rest=1, hop=8, idle=12, celebrate=12, perch=8)
+FRAMES = dict(rest=1, run=8, hop=8, idle=12, celebrate=12, perch=8)
 ONLY = [int(v) for v in os.environ.get('ONLY', '').split(',') if v != '']
 for anim in ANIMS:
     n = FRAMES[anim]
