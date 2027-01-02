@@ -253,27 +253,30 @@ def pose(anim, i, n):
     if anim == 'rest':
         return
     if anim == 'hop':
-        # Upright two-footed hop (like the game's front-view hop): crouch, spring, tuck in the air, land.
-        # Small angles only, so the chibi mesh stays clean (no stretched chin / crumpled body).
+        # Springy monkey skip on two legs (when Scally walks): deep crouch, push off leaning forward, feet tucked and
+        # arms up and out for balance in the air, land into a bent-knee squash; the tail swings against each bounce.
+        # Pushed a little bigger than life so it reads at game size.
         k = i % 8
-        hz = [-0.045, -0.02, 0.03, 0.065, 0.075, 0.06, 0.02, -0.03][k]       # body height
-        air = [0, 0, 0.6, 1, 1, 1, 0.5, 0][k]                               # 1 = feet tucked up
-        swing = [-0.8, -0.5, 0.6, 1.0, 0.8, 0.4, 0.0, -0.5][k]              # arms: - back, + forward/up
-        lean = 0.22 + 0.06 * air
+        HZ = [-0.075, -0.045, 0.03, 0.095, 0.115, 0.085, 0.005, -0.085]      # body height
+        AIR = [0, 0, 0.35, 1, 1, 0.75, 0.1, 0]                              # feet tucked up
+        LEAN = [0.3, 0.38, 0.42, 0.3, 0.2, 0.18, 0.24, 0.34]
+        ARMS = [0.0, 0.1, 0.55, 0.95, 1.0, 0.9, 0.5, 0.15]                  # 0 = down/back, 1 = up and out
+        FX = [0.0, -0.03, -0.04, 0.0, 0.02, 0.035, 0.035, 0.01]             # feet: push from behind, land ahead
+        hz, air, lean, arms, fxo = HZ[k], AIR[k], LEAN[k], ARMS[k], FX[k]
         hip_at(dx=0.0, dz=hz)
-        up_bone('hips', lean=lean * 0.6); up_bone('spine', lean=lean * 0.25); up_bone('chest', lean=lean * 0.15)
-        up_bone('head', lean=-lean * 0.55 + 0.04 * swing)
+        up_bone('hips', lean=lean * 0.6); up_bone('spine', lean=lean * 0.25); up_bone('chest', lean=lean * 0.15 - 0.05 * arms)
+        up_bone('head', lean=-lean * 0.6 + 0.06 * (1 - arms))
         bpy.context.view_layer.update()
         for s_, sg in (('L', 1), ('R', -1)):
             home = HOME['foot' + s_]
-            ground = Vector((home.x + 0.01, home.y, ANKLE_Z))
-            tucked = body_point((CX + 0.03, CY + sg * LEG_Y, ANKLE_Z + 0.06))
-            TGT['foot' + s_].location = ground.lerp(tucked, air) if hz > 0 else ground
-            back = body_point((CX - 0.03, CY + sg * HAND_Y, HAND_Z + 0.01))
-            fwd = body_point((CX + 0.08, CY + sg * (HAND_Y - 0.01), HAND_Z + 0.07))
-            u = (swing + 1) / 2
-            TGT['hand' + s_].location = back.lerp(fwd, u)
-        tail(t=t, wave=0.1, lift=0.05 * air)
+            ground = Vector((home.x + fxo, home.y + sg * 0.01, ANKLE_Z))
+            tucked = body_point((CX + 0.04, CY + sg * (LEG_Y + 0.01), ANKLE_Z + 0.075))
+            TGT['foot' + s_].location = ground.lerp(tucked, air) if hz > 0.0 else ground
+            down = body_point((CX - 0.03, CY + sg * 0.2, HAND_Z + 0.03))
+            up = body_point((CX + 0.05, CY + sg * 0.29, SHO_Z + 0.02))
+            TGT['hand' + s_].location = down.lerp(up, arms)
+        # tail: swings up as he drops, down as he rises
+        tail(t=t, wave=0.06, lift=-0.15 * (hz / 0.11), swing=0.1 * math.sin(2 * math.pi * k / 8))
     elif anim == 'run':
         # On all fours (when Scally runs), like the current game: a long bounding gallop. Hands land far out in front,
         # hind feet swing up under the belly and push, then a long flight fully stretched out (arms reaching ahead
