@@ -287,9 +287,9 @@ def pose(anim, i, n):
         #      hands x, hands up, feet x, feet up, body up, extra pitch
         # bouncier: the body dips and tips nose-down as he gathers, then arcs high and nose-up through the flight
         KEY = [(0.32, 0.0, -0.14, 0.04, 0.00, 0.06),
-               (0.20, 0.0, -0.06, 0.05, -0.04, 0.14),
-               (0.11, 0.015, 0.01, 0.0, -0.065, 0.20),
-               (0.13, 0.10, -0.05, 0.0, -0.02, 0.06),
+               (0.28, 0.0, -0.03, 0.06, -0.03, 0.10),
+               (0.22, 0.0, 0.05, 0.03, -0.03, 0.07),
+               (0.17, 0.08, 0.03, 0.0, -0.02, 0.05),
                (0.25, 0.13, -0.12, 0.09, 0.07, -0.14),
                (0.33, 0.14, -0.16, 0.12, 0.12, -0.20),
                (0.35, 0.09, -0.16, 0.10, 0.095, -0.12),
@@ -306,7 +306,7 @@ def pose(anim, i, n):
         SP, CH, HD = (float(v) for v in os.environ.get('RUN_BENDS', '-0.22,-0.32,-0.42').split(','))
         up_bone('spine', lean=SP - 0.5 * dp)
         up_bone('chest', lean=CH - 0.3 * dp)
-        up_bone('head', lean=HD)
+        up_bone('head', lean=HD + 0.45 * dp)     # head nods down on the gather, up on take-off
         bpy.context.view_layer.update()
         for s_, sg in (('L', 1), ('R', -1)):
             o = 0.0 if sg > 0 else 0.02                                  # a touch of offset between the two sides
