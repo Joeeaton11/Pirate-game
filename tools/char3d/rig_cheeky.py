@@ -89,6 +89,34 @@ never(ry < 0, [n for n in names if n.endswith('.L')])
 behind = x < CX - 0.105
 never(~behind, ['tail'])
 never(behind & (z > -0.2), ['thigh', 'shin', 'upperarm', 'forearm'])
+# Limbs only take vertices inside their own tube, so the belly and the sides of the chest (which the arms and
+# thighs rest against) stay with the body instead of being dragged along when a limb swings.
+# Limbs must own exactly their own mesh. Cross-sections show the arms are separate rings from the torso below
+# z = -0.03 (only the shoulder caps are fused), the torso being at most 0.128 either side of the middle there:
+# so below the shoulder an arm owns everything out past the torso and nothing inside it, and the torso owns
+# nothing out there. Above that (the fused shoulder) the arm only takes what lies close round its bone.
+LEG_R = float(os.environ.get('LEG_R', 0.06))
+# torso edge per height: the widest empty gap between torso and arm on each side, found slice by slice
+_zs = np.arange(-0.3, 0.0, 0.01); _edge = {1: [], -1: []}
+for zc in _zs:
+    for sg in (1, -1):
+        sl = np.sort((sg * ry)[(np.abs(z - zc) < 0.005) & (sg * ry > 0.09) & (sg * ry < 0.24)])
+        if len(sl) < 10: _edge[sg].append(np.nan); continue
+        g = np.diff(sl); k_ = np.argmax(g)
+        _edge[sg].append((sl[k_] + sl[k_ + 1]) / 2 if g[k_] > 0.004 else np.nan)
+def _fill(a_):
+    a_ = np.array(a_); ok = ~np.isnan(a_)
+    return np.interp(np.arange(len(a_)), np.nonzero(ok)[0], a_[ok]) if ok.any() else np.full(len(a_), 0.128)
+EDGE_L = np.interp(z, _zs, _fill(_edge[1])); EDGE_R = np.interp(z, _zs, _fill(_edge[-1]))
+print('torso edge L', np.round(_fill(_edge[1])[::5], 3), 'R', np.round(_fill(_edge[-1])[::5], 3))
+arm_ring = (z < -0.03) & (z > HIP_Z - 0.07) & (x > CX - 0.11) & (((ry > 0) & (ry > EDGE_L)) | ((ry < 0) & (-ry > EDGE_R)))
+for i, n in enumerate(names):
+    if n.startswith('upperarm') or n.startswith('forearm'):
+        allow[~arm_ring & ((z < -0.03) | (D[:, i] > 0.06) | (np.abs(ry) < 0.115)), i] = False
+    elif n in ('hips', 'spine', 'chest'):
+        allow[arm_ring, i] = False
+    if n.startswith('thigh'):
+        allow[(D[:, i] > LEG_R) & (z > HIP_Z - 0.06), i] = False
 Dm = np.where(allow, D, 9.0)
 order = np.argsort(Dm, 1)[:, :2]
 d1 = np.take_along_axis(Dm, order[:, :1], 1)[:, 0]; d2 = np.take_along_axis(Dm, order[:, 1:2], 1)[:, 0]
@@ -113,6 +141,9 @@ if os.environ.get('RIGID_TAIL'):
     W['hips'][is_tail] = 1 - collar[is_tail]
     for n in names:
         if n not in tail_names and n != 'hips': W[n][is_tail] = 0.0
+if os.environ.get('DUMP_W'):
+    np.savez(os.environ['DUMP_W'], p=p, names=np.array(names), W=np.stack([W[n] for n in names], 1))
+    sys.exit(0)
 for n, w in W.items():
     g = mesh.vertex_groups.new(name=n)
     q = np.round(w * 20) / 20
