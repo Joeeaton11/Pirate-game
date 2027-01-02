@@ -101,7 +101,7 @@ for k in range(2):
         W[n][sel] += wk[sel]
 # The tail moves as one rigid piece on its root bone (no stretching between segments); only a short collar at
 # the base blends into the hips. Tail verts: those the nearest-bone pass already gave to a tail bone.
-if not os.environ.get('SOFT_TAIL'):
+if os.environ.get('RIGID_TAIL'):
     tail_names = [n for n in names if n.startswith('tail')]
     tw = sum(W[n] for n in tail_names)
     base = np.array(TAIL[0])
@@ -278,8 +278,7 @@ def pose(anim, i, n):
             HX = float(os.environ.get('RUN_HX', 0.0))
             TGT['hand' + s_].location = (CX + hx + HX - o, CY + sg * 0.1, GROUND + 0.02 + hu)
             TGT['foot' + s_].location = (CX + fx - o, CY + sg * 0.085, ANKLE_Z + 0.005 + fu)
-        tail(t=t, wave=0.1)
-        tail_upright(float(os.environ.get('RUN_TAIL', 1.1)))
+        tail(t=t, wave=0.12, lift=0.6)      # as in the version you preferred (tail curled up over his back)
     elif anim in ('idle', 'perch', 'celebrate'):
         # Sitting: bottom on the ground (or Scally's shoulder), knees up, feet flat in front, hands on the ground
         # between the feet like the game's idle, tail curled round to one side.
