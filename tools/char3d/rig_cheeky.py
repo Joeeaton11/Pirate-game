@@ -99,6 +99,20 @@ for k in range(2):
     for i, n in enumerate(names):
         sel = order[:, k] == i
         W[n][sel] += wk[sel]
+# The tail moves as one rigid piece on its root bone (no stretching between segments); only a short collar at
+# the base blends into the hips. Tail verts: those the nearest-bone pass already gave to a tail bone.
+if not os.environ.get('SOFT_TAIL'):
+    tail_names = [n for n in names if n.startswith('tail')]
+    tw = sum(W[n] for n in tail_names)
+    base = np.array(TAIL[0])
+    dbase = np.linalg.norm(p - base, axis=1)
+    collar = np.clip((dbase - 0.02) / 0.05, 0, 1)             # 0 at the root .. 1 from 7 cm along
+    is_tail = tw > 0.5
+    for n in tail_names: W[n][is_tail] = 0.0
+    W['tail0'][is_tail] = collar[is_tail]
+    W['hips'][is_tail] = 1 - collar[is_tail]
+    for n in names:
+        if n not in tail_names and n != 'hips': W[n][is_tail] = 0.0
 for n, w in W.items():
     g = mesh.vertex_groups.new(name=n)
     q = np.round(w * 20) / 20
@@ -178,6 +192,20 @@ def tail(curl=0.0, swing=0.0, lift=0.0, t=0.0, wave=0.0):
         ph = t * 2 * math.pi - k * 0.9
         P['tail%d' % k].rotation_euler = Euler((swing * (0.4 if k == 0 else 0.25) + wave * math.sin(ph), 0,
                                                  -curl * 0.35 - (lift if k == 0 else 0)))
+def tail_upright(extra=0.0):
+    """Point the tail root the way it points at rest (up and back), whatever the hips are doing, so the curl stays
+    behind him instead of sweeping forward over his back when he leans into the gallop. extra = tilt it back more."""
+    from mathutils import Matrix
+    bpy.context.view_layer.update()
+    pb = P['tail0']
+    rest_m = pb.bone.matrix_local.copy()
+    head_now = pb.matrix.to_translation()
+    rot = Matrix.Rotation(extra, 4, Vector((0, -1, 0)))
+    m = rot @ rest_m.to_3x3().to_4x4()
+    m.translation = head_now
+    pb.matrix = m
+    bpy.context.view_layer.update()
+
 def hip_at(dx=0.0, dz=0.0, dy=0.0):
     """Move the whole body (hips bone): dx forward, dz up, dy to his left (hips local: x fwd?, y up, z = -side)."""
     P['hips'].location = (dx, dz, -dy)
@@ -223,18 +251,18 @@ def pose(anim, i, n):
         PITCH = float(os.environ.get('RUN_PITCH', 1.2))
         k = i % 8
         #      hands x, hands up, feet x, feet up, body up, extra pitch
-        KEY = [(0.32, 0.0, -0.17, 0.045, 0.00, 0.00),
-               (0.20, 0.0, -0.06, 0.06, -0.03, 0.08),
-               (0.09, 0.015, 0.05, 0.0, -0.05, 0.14),
-               (0.12, 0.08, -0.04, 0.0, -0.02, 0.05),
-               (0.25, 0.09, -0.15, 0.05, 0.04, -0.06),
-               (0.33, 0.07, -0.21, 0.07, 0.06, -0.1),
-               (0.35, 0.04, -0.21, 0.06, 0.05, -0.08),
-               (0.35, 0.015, -0.19, 0.05, 0.02, -0.04)]
+        KEY = [(0.32, 0.0, -0.14, 0.04, 0.00, 0.00),
+               (0.20, 0.0, -0.06, 0.05, -0.02, 0.05),
+               (0.11, 0.015, 0.01, 0.0, -0.035, 0.08),
+               (0.13, 0.08, -0.05, 0.0, -0.015, 0.03),
+               (0.25, 0.09, -0.12, 0.04, 0.035, -0.04),
+               (0.33, 0.07, -0.16, 0.05, 0.05, -0.07),
+               (0.35, 0.04, -0.16, 0.05, 0.045, -0.06),
+               (0.35, 0.015, -0.15, 0.045, 0.02, -0.03)]
         hx, hu, fx, fu, dz, dp = KEY[k]
         # a monkey runs on long arms: stretch his arms (and a little his legs) while galloping, so the hands reach
         # out ahead of his big head and the legs extend behind
-        AS = float(os.environ.get('RUN_ARMS', 1.4)); LS = float(os.environ.get('RUN_LEGS', 1.2))
+        AS = float(os.environ.get('RUN_ARMS', 1.4)); LS = float(os.environ.get('RUN_LEGS', 1.0))
         for s_ in 'LR':
             P['upperarm.' + s_].scale = (1, AS, 1); P['thigh.' + s_].scale = (1, LS, 1)
         hx *= AS ** 0.6; fx *= LS ** 0.8
@@ -250,7 +278,8 @@ def pose(anim, i, n):
             HX = float(os.environ.get('RUN_HX', 0.0))
             TGT['hand' + s_].location = (CX + hx + HX - o, CY + sg * 0.1, GROUND + 0.02 + hu)
             TGT['foot' + s_].location = (CX + fx - o, CY + sg * 0.085, ANKLE_Z + 0.005 + fu)
-        tail(t=t, wave=0.12, lift=float(os.environ.get('RUN_TAIL', 0.6)))
+        tail(t=t, wave=0.1)
+        tail_upright(float(os.environ.get('RUN_TAIL', 1.1)))
     elif anim in ('idle', 'perch', 'celebrate'):
         # Sitting: bottom on the ground (or Scally's shoulder), knees up, feet flat in front, hands on the ground
         # between the feet like the game's idle, tail curled round to one side.
